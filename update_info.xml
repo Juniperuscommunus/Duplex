@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<dune_plugin_update_info><schema>2</schema><name>duplex</name><next_check_update_timeout>21600</next_check_update_timeout><plugin_version_descriptor><version_index>100</version_index><version>0.1.0</version><beta>no</beta><critical>no</critical><url>https://raw.githubusercontent.com/Juniperuscommunus/Duplex/main/packages/dune_plugin_duplex_0.1.0.tar.gz</url><md5>fc469c592878723382272cd673e8a1c8</md5><size>7041084</size><caption>Дуплекс 0.1.0</caption></plugin_version_descriptor></dune_plugin_update_info>
