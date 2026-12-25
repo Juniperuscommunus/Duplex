@@ -1,0 +1,12 @@
+dist/
+.private/
+test-work/
+__pycache__/
+*.log
+*.tmp
+*.zip
+**/access.json
+**/kinopoisk.json
+**/state.json
+**/native-index.json
+plugin/bin/a2_image_arm*

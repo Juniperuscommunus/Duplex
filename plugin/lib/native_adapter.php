@@ -1,0 +1,94 @@
+<?php
+/* Native IDs and supplier actions stay with shell_ext. No content supplier is installed. */
+class DuplexNative {
+    const SCOPE='000000000001';
+    static function data(){return rtrim((string)getenv('FS_PREFIX'),'/').'/flashdata/plugins_data/duplex';}
+    static function plain($v){return json_decode(json_encode($v),true);}
+    static function get($v,$key,$default=null){return is_object($v)?(isset($v->$key)?$v->$key:$default):cbml_get($v,$key,$default);}
+    static function index(){return CbmlStore::read(self::data().'/native-index.json');}
+    static function entry($cid){$i=self::index();return cbml_get(cbml_get($i,'items',array()),(string)$cid);}
+    static function remember($mid,$url,$seed=null,$meta=null){
+        if(!is_string($mid)||!preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$mid))throw new Exception('NATIVE_ID');
+        $dir=self::data();if(!is_dir($dir))@mkdir($dir,0700,true);
+        $lock=fopen($dir.'/native-index.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('INDEX_LOCK');
+        try{
+            $i=self::index();if(!$i)$i=array('items'=>array(),'ids'=>array());
+            $cid=cbml_get($i['ids'],$mid);if(!$cid){$n=hexdec(substr(sha1($mid),0,7))+1;while(isset($i['items'][(string)$n])&&$i['items'][(string)$n]['mid']!==$mid)$n++;$cid=(string)$n;$i['ids'][$mid]=$cid;}
+            $old=cbml_get($i['items'],$cid,array());$e=$old;$e['mid']=$mid;
+            if($url)$e['url']=$url;
+            if($seed){$seed['id']=$cid;$e['seed']=$seed;}
+            if($meta)$e['meta']=$meta;
+            $i['items'][$cid]=$e;CbmlStore::write($dir.'/native-index.json',$i);
+            flock($lock,LOCK_UN);fclose($lock);return $cid;
+        }catch(Exception $e){flock($lock,LOCK_UN);fclose($lock);throw $e;}
+    }
+    static function movieURL($mid){return json_encode(array('screen_id'=>'movie','filter'=>'mdb','genre_id'=>'__all_genres__','stack'=>'','movie_id'=>$mid,'flags'=>0,'s'=>-1,'e'=>-1,'play_filter'=>null,'continue_action'=>null));}
+    static function record($movie,$url=null){
+        $mid=(string)self::get($movie,'id');if(!$mid)throw new Exception('NATIVE_MISSING');
+        $ext=self::get($movie,'ext');$series=(bool)self::get($movie,'series_type',false);
+        $poster=(string)self::get($movie,'poster_url',self::get($movie,'thumb_url',''));
+        if(class_exists('MovieHelper',false))$poster=MovieHelper::get_movie_poster_url($movie,1);
+        $d=array('name'=>(string)self::get($movie,'title',''),'original_name'=>(string)self::get($movie,'native_title',''),'description'=>(string)self::get($movie,'description',''),'poster'=>$poster,'year'=>(int)self::get($movie,'year',0),'time'=>(int)self::get($movie,'duration',0),'country'=>(string)self::get($movie,'country',''),'director'=>(string)self::get($ext,'directors_str',self::get($ext,'directors','')),'actors'=>(string)self::get($ext,'actors_str',''),'genres'=>preg_split('/,\s*/u',(string)self::get($movie,'genre_str','')),'tab'=>$series?'series':'movies','age'=>(string)self::get($movie,'content_rating_str',''));
+        $meta=array('id'=>$mid,'year'=>$d['year'],'description'=>array('ru'=>$d['description']),'sources'=>array(),'rating'=>array(),'people'=>array(),'imgBackdrops'=>array());
+        foreach(array('kp_id'=>'Kinopoisk','imdb_id'=>'IMDB','tmdb_id'=>'TheMovieDB','tmdbtv_id'=>'TheMovieDBTV')as$k=>$v){$x=self::get($movie,$k);if($x)$meta['sources'][$v]=(string)$x;}
+        foreach(array('rate_imdb'=>'imdb','rate_kinopoisk'=>'kp')as$k=>$v){$x=self::get($movie,$k);if((float)$x>0)$meta['rating'][$v]=array('rating'=>(float)$x);}
+        $bg=(string)self::get($movie,'fanart_url','');if($bg)$meta['imgBackdrops'][]=$bg;
+        $cache=class_exists('DunemdbCache',false)?DunemdbCache::get_instance():null;
+        $conn=self::get($movie,'conn');
+        foreach((array)self::get($conn,'people_by_job',array())as$job=>$ids)foreach((array)$ids as$pid){
+            $p=$cache?self::get($cache->person_by_id,$pid):null;if(!$p)continue;
+            $meta['people'][]=array('id'=>$pid,'name'=>array('ru'=>(string)self::get($p,'name',self::get($p,'title',''))),'imgPhoto'=>array('ru'=>(string)self::get($p,'photo_url','')),'type'=>(int)$job,'role'=>array('ru'=>''));
+        }
+        if($series){$d['seasons']=array();foreach((array)self::get($movie,'seasons',array())as$s){
+            $sn=(int)self::get($s,'number',0);$row=array('number'=>$sn,'title'=>array('ru'=>(string)self::get($s,'title','')),'description'=>array('ru'=>(string)self::get($s,'description','')),'imgPoster'=>array('ru'=>(string)self::get($s,'poster_url','')),'episodes'=>array());
+            foreach((array)self::get($s,'episodes',array())as$ep)$row['episodes'][]=array('number'=>(int)self::get($ep,'number',0),'title'=>array('ru'=>(string)self::get($ep,'title','')),'description'=>array('ru'=>(string)self::get($ep,'description','')),'imgThumbnail'=>array('ru'=>(string)self::get($ep,'image_url',self::get($ep,'thumb_url',''))));
+            $d['seasons'][]=$row;
+        }$meta['seasons']=$d['seasons'];$meta['type']='series';}
+        $cid=self::remember($mid,$url?$url:self::movieURL($mid),$d,$meta);$d['id']=$cid;return array($d,$meta);
+    }
+    static function catalog(){
+        $i=self::index();$out=array('items'=>array(),'tabs'=>array('movies'=>array(),'series'=>array()));
+        foreach(cbml_get($i,'items',array())as$cid=>$e){$d=cbml_get($e,'seed');if($d)$out['items'][(string)$cid]=$d;}
+        return $out;
+    }
+    static function enrich($a,$movie){
+        $cache=DunemdbCache::get_instance();$out=array();$conn=self::get($movie,'conn');
+        foreach(array_slice((array)self::get($conn,'similar_movie_ids',array()),0,10)as$mid){
+            $m=self::get($cache->movie_by_id,$mid);if(!$m)continue;list($d,$meta)=self::record($m);$out[]=array($d['name'],$d['poster'],$d['id']);
+        }if($out)$a->card['similar']=$out;
+    }
+    static function url($cid){$e=self::entry($cid);if(!$e||empty($e['url']))throw new Exception('NATIVE_MISSING');return $e['url'];}
+    static function play($a,$season=-1,$episode=-1){return cbml_input('native_play',array('movie_id'=>$a->cid,'season'=>(int)$season,'episode'=>(int)$episode));}
+    static function editor($a){
+        $ed=CbmlStore::read($a->path.'.edit21');if(!is_array($ed)||!$ed)return;
+        $base=rtrim(getenv('FS_PREFIX'),'/');$mid=$a->mid;
+        if(!preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$mid))throw new Exception('NATIVE_ID');
+        $user=substr($mid,0,2)==='m-';$dir=$base.'/flashdata/custom_mdb/'.($user?'user_movie':'override');$path=$dir.'/'.$mid.'.json';
+        $doc=CbmlStore::read($path);if(!$doc)$doc=array('code'=>100,'result'=>array('id'=>$mid,'customType'=>$user?'user':'override'));
+        if(cbml_get(cbml_get($doc,'result',array()),'id')!==$mid)throw new Exception('EDITOR_RECORD');
+        $r=&$doc['result'];$card=CbmlA2Editor::apply($a,$a->card,$ed);
+        foreach(array('name'=>'title','original'=>'title','desc'=>'description','poster'=>'imgPoster')as$k=>$field)if(isset($ed[$k]))$r[$field][$k==='original'?'en':'ru']=$card[$k];
+        foreach(array('year','bg')as$k)if(isset($ed[$k]))$r[$k==='bg'?'imgBackdrops':$k]=$card[$k];
+        if(!empty($ed['seasons'])){
+            $existing=array();foreach(cbml_get($r,'seasons',array())as$s)$existing[(string)$s['number']]=$s;
+            foreach(cbml_get($card,'seasons',array())as$s){$n=(string)$s['number'];if(empty($ed['seasons'][$n]))continue;$se=$ed['seasons'][$n];$v=cbml_get($existing,$n,array('number'=>$s['number']));
+                foreach(array('title','description','poster')as$k)if(isset($se[$k]))$v[$k==='poster'?'imgPoster':$k]=array('ru'=>$s[$k]);
+                $eps=array();foreach(cbml_get($v,'episodes',array())as$ep)$eps[(string)$ep['number']]=$ep;
+                foreach(cbml_get($s,'episodes',array())as$ep){$en=(string)$ep['number'];$ee=cbml_get(cbml_get($se,'episodes',array()),$en,array());if(!$ee)continue;$ev=cbml_get($eps,$en,array('number'=>$ep['number']));foreach(array('title','description','image')as$k)if(isset($ee[$k]))$ev[$k==='image'?'imgThumbnail':$k]=array('ru'=>$ep[$k]);$eps[$en]=$ev;}
+                $v['episodes']=array_values($eps);$existing[$n]=$v;
+            }$r['seasons']=array_values($existing);
+        }
+        CbmlStore::write($path,$doc,false);
+    }
+}
+class CbmlNative {
+    static function id($scope,$cid){$e=DuplexNative::entry($cid);if(!$e)throw new Exception('NATIVE_MISSING');return $e['mid'];}
+    static function shell($handler,$control,$params=array()){$a=cbml_input($control,array_merge(array('handler_id'=>$handler),$params));$a['plugin_name']='shell_ext';return $a;}
+    static function open($base,$scope,$d,$meta=array()){return cbml_open(DuplexNative::url($d['id']),$d['name']);}
+}
+class CbmlCatalog {static function snapshot($data,$scope){return DuplexNative::catalog();}}
+class DuplexApi {
+    function scope(){return DuplexNative::SCOPE;}
+    function movie($cid){$e=DuplexNative::entry($cid);if(!$e||empty($e['seed']))throw new Exception('NATIVE_MISSING');return $e['seed'];}
+    function cachedMovie($cid){return $this->movie($cid);}
+}

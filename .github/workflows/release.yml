@@ -1,0 +1,48 @@
+name: Build and publish Duplex
+on:
+  push:
+    branches: [main]
+    paths-ignore: [packages/**, update_info.xml]
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+      - name: PHP, image masks and integration tests
+        run: python3 build.py --php php --go go --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: duplex-packages
+          path: dist/*
+      - name: Release archives
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/*.zip dist/*.tar.gz dist/SHA256SUMS.txt --clobber
+      - name: Publish native Dune auto-update feed
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          git checkout main
+          mkdir -p packages
+          cp dist/*.tar.gz packages/
+          cp dist/update_info.xml update_info.xml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add packages update_info.xml
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish native Dune update package'
+            git push origin main
+          fi

@@ -1,0 +1,133 @@
+<?php
+require_once dirname(__FILE__).'/storage.php';
+class DuplexPatcher {
+    const ABI=1;
+    static function replaceOnce($s,$old,$new){if(substr_count($s,$old)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');return str_replace($old,$new,$s);}
+    static function source($p){
+        $out=array();foreach(array('main.php','main_plugin.php')as$n){$s=@file_get_contents($p->firmware.'/'.$n);if(!is_string($s)||strlen($s)<100)throw new Exception('Не найдены компоненты текущей прошивки.');$out[$n]=$s;}
+        foreach(array('class MainPlugin extends DefaultDunePlugin','new MovieScreen(','function get_screen_by_url','function handle_user_input')as$a)if(substr_count($out['main_plugin.php'],$a)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');
+        $contracts=array('movies/movie_screen.php'=>array('function get_normal_play_action'),'movies/movie_list_screen.php'=>array('class MovieListScreen'),'movies/rows_screen_common.php'=>array('function update_rows_info','function parse_item_id'),'main_stack.php'=>array('function sync_current_folder'),'lib/default_dune_plugin.php'=>array('function get_folder_view_v2','function get_folder_rows'));
+        foreach($contracts as$n=>$tokens){$s=@file_get_contents($p->firmware.'/'.$n);foreach($tokens as$t)if(!$s||strpos($s,$t)===false)throw new Exception('В прошивке отсутствует нужный интерфейс медиатеки.');}
+        return $out;
+    }
+    static function generate($p,$source){
+        $plugin=var_export($p->plugin,true);$fw=var_export($p->firmware,true);$overlay=var_export($p->overlay,true);
+        $guard="\n/* DUPLEX_EARLY_GUARD_V1 */\n".
+            '$duplex_base=rtrim((string)getenv(\'FS_PREFIX\'),\'/\');'."\n".
+            '$duplex_fw='.$fw.';$duplex_plugin='.$plugin.';$duplex_overlay='.$overlay.';'."\n".
+            'if(is_file($duplex_plugin.\'/lib/early.php\'))require_once $duplex_plugin.\'/lib/early.php\';'."\n".
+            'if(!class_exists(\'DuplexEarly\',false)||!DuplexEarly::allowed($duplex_base,$duplex_overlay,$duplex_plugin)){'."\n".
+            'chdir($duplex_fw);set_include_path($duplex_fw.PATH_SEPARATOR.get_include_path());require $duplex_fw.\'/main.php\';return;}'."\n".
+            'chdir($duplex_fw);set_include_path($duplex_fw.PATH_SEPARATOR.get_include_path());'."\n";
+        $main=self::replaceOnce($source['main.php'],'<?php','<?php'.$guard);
+        $main=self::replaceOnce($main,"require 'main_plugin.php';",'require '.$overlay.'.\'/main_plugin.php\';');
+        $main=self::replaceOnce($main,"DefaultDunePluginFw::\$plugin_class_name = 'MainPlugin';","DefaultDunePluginFw::\$plugin_class_name = 'DuplexShellPlugin';");
+        $mp=preg_replace('/\?>\s*$/D','',$source['main_plugin.php']);$mp.="\n/* DUPLEX_RUNTIME_V1 */\nrequire_once ".$plugin.".'/lib/runtime.php';\n";
+        return array('main.php'=>$main,'main_plugin.php'=>$mp);
+    }
+    static function manifest($p,$generated,$source,$id){
+        $m=array('owner'=>'duplex','abi'=>self::ABI,'integration'=>$id,'firmware'=>array(),'files'=>array(),'links'=>array());
+        foreach($source as$n=>$s)$m['firmware'][$n]=hash('sha256',$s);
+        foreach(array('movies/movie_screen.php','movies/movie_helper.php','movies/movie_list_screen.php','movies/rows_screen_common.php','movies/dunemdb_cache.php','movies/custom_dunemdb.php','main_stack.php','lib/default_dune_plugin.php')as$n)$m['firmware'][$n]=hash_file('sha256',$p->firmware.'/'.$n);
+        foreach($generated as$n=>$s)$m['files'][$n]=hash('sha256',$s);
+        foreach(scandir($p->firmware)as$n){if($n==='.'||$n==='..'||isset($generated[$n]))continue;$m['links'][$n]=$p->firmware.'/'.$n;}
+        return $m;
+    }
+    static function inspectOwned($dir){
+        if(is_link($dir))throw new Exception('Каталог shell_ext является сторонней ссылкой. Он сохранён.');
+        $m=DuplexStore::read($dir.'/.duplex-owner.json');
+        if(!is_array($m)||duplex_get($m,'owner')!=='duplex'||duplex_get($m,'abi')!==self::ABI||!preg_match('/^[a-f0-9]{40}$/D',duplex_get($m,'integration','')))throw new Exception('Найдены чужие изменения shell_ext. Дуплекс их не заменяет.');
+        $keys=array_keys(duplex_get($m,'files',array()));sort($keys);if($keys!==array('main.php','main_plugin.php'))throw new Exception('Некорректный журнал подмены.');
+        $expected=array('.duplex-owner.json'=>true);
+        foreach($m['files']as$n=>$hash){if(is_link($dir.'/'.$n)||!preg_match('/^[a-f0-9]{64}$/D',$hash)||@hash_file('sha256',$dir.'/'.$n)!==$hash)throw new Exception('Файлы shell_ext изменены вне Дуплекса. Они сохранены.');$expected[$n]=true;}
+        foreach(duplex_get($m,'links',array())as$n=>$target){
+            if(basename($n)!==$n||$n==='.'||$n==='..'||isset($expected[$n])||!is_link($dir.'/'.$n)||readlink($dir.'/'.$n)!==$target)throw new Exception('Локальные ссылки изменены вне Дуплекса. Они сохранены.');$expected[$n]=true;
+        }
+        foreach(scandir($dir)as$n)if($n!=='.'&&$n!=='..'&&!isset($expected[$n]))throw new Exception('В подмене есть посторонние файлы. Они сохранены.');
+        return $m;
+    }
+    static function removeOwned($dir){
+        $m=self::inspectOwned($dir);
+        foreach(array_keys($m['links'])as$n)if(!unlink($dir.'/'.$n))throw new Exception('Не удалось убрать собственную ссылку.');
+        foreach(array_keys($m['files'])as$n)if(!unlink($dir.'/'.$n))throw new Exception('Не удалось убрать собственный файл.');
+        if(!unlink($dir.'/.duplex-owner.json')||!rmdir($dir))throw new Exception('Не удалось завершить очистку.');
+    }
+    static function lint($path){
+        $php=defined('DUPLEX_TEST_PHP')?DUPLEX_TEST_PHP:rtrim(getenv('FS_PREFIX'),'/').'/firmware_ext/php/php-cgi';
+        if(!is_file($php))throw new Exception('Не найден PHP для проверки совместимости.');
+        $out=array();$status=1;$lib=rtrim(getenv('FS_PREFIX'),'/').'/firmware_ext/php:'.getenv('LD_LIBRARY_PATH');
+        $cmd=(defined('DUPLEX_TEST_PHP')?'':'LD_LIBRARY_PATH='.escapeshellarg($lib).' ').escapeshellarg($php).' -n -l '.escapeshellarg($path).' 2>&1';
+        exec($cmd,$out,$status);if($status!==0)throw new Exception('Проверка синтаксиса не пройдена. Подмена не установлена.');
+    }
+    static function lock($p){
+        if(is_link($p->data))throw new Exception('Каталог Дуплекса является сторонней ссылкой.');
+        if(!is_dir($p->data)&&!mkdir($p->data,0700,true))throw new Exception('Не удалось создать каталог данных.');
+        $l=fopen($p->data.'/integration.lock','c');if(!$l||!flock($l,LOCK_EX|LOCK_NB)){if($l)fclose($l);throw new Exception('Операция уже выполняется.');}return $l;
+    }
+    static function unlock($l){flock($l,LOCK_UN);fclose($l);}
+    static function failpoint($where){if(defined('DUPLEX_TEST_FAILPOINT')&&DUPLEX_TEST_FAILPOINT===$where)throw new Exception('TEST_FAIL_'.$where);}
+    static function recover($p){
+        $j=DuplexStore::read($p->data.'/transaction.json');if(!$j)return;
+        $s=DuplexStore::read($p->data.'/state.json',array());$s['enabled']=false;DuplexStore::write($p->data.'/state.json',$s);
+        foreach(array('stage','old')as$k){$name=duplex_get($j,$k,'');if($name&&preg_match('/^(?:stage|old)-[a-f0-9]{40}$/D',$name)&&is_dir($p->data.'/'.$name))self::removeOwned($p->data.'/'.$name);}
+        @unlink($p->data.'/transaction.json');
+    }
+    static function enable($p){
+        $lock=self::lock($p);$stage=null;$old=null;$moved=false;$installed=false;$previous=null;
+        try{
+            self::recover($p);if(file_exists($p->overlay)||is_link($p->overlay))self::inspectOwned($p->overlay);
+            foreach(array('runtime.php','ui_bootstrap.php','native_adapter.php','browse.php')as$n)if(!is_file($p->plugin.'/lib/'.$n))throw new Exception('Установлен неполный плагин.');
+            $source=self::source($p);$generated=self::generate($p,$source);$id=sha1(uniqid('',true).mt_rand());
+            $stage=$p->data.'/stage-'.$id;$old=$p->data.'/old-'.$id;if(!mkdir($stage,0700))throw new Exception('Не удалось подготовить подмену.');
+            $m=self::manifest($p,$generated,$source,$id);
+            foreach($generated as$n=>$s){if(file_put_contents($stage.'/'.$n,$s)!==strlen($s))throw new Exception('Не удалось записать подмену.');chmod($stage.'/'.$n,0644);self::lint($stage.'/'.$n);}
+            foreach($m['links']as$n=>$target)if(!symlink($target,$stage.'/'.$n))throw new Exception('Устройство не поддерживает необходимые ссылки.');
+            DuplexStore::write($stage.'/.duplex-owner.json',$m);self::inspectOwned($stage);self::failpoint('prepared');
+            foreach(glob($p->plugin.'/lib/*.php')as$php)self::lint($php);
+            $previous=DuplexStore::read($p->data.'/state.json',array());$state=$previous;$state['enabled']=false;DuplexStore::write($p->data.'/state.json',$state);
+            DuplexStore::write($p->data.'/transaction.json',array('owner'=>'duplex','stage'=>basename($stage),'old'=>basename($old)));
+            if(is_dir($p->overlay)){if(!rename($p->overlay,$old))throw new Exception('Не удалось подготовить замену.');$moved=true;}
+            self::failpoint('retired');
+            if(!rename($stage,$p->overlay))throw new Exception('Не удалось применить подмену.');$installed=true;self::failpoint('installed');
+            $state['enabled']=true;$state['integration']=$id;$state['firmware']=$m['firmware'];$state['pending_restart']=true;
+            DuplexStore::write($p->data.'/state.json',$state);
+            /* A cleanup failure must never roll a committed working pair back to a half-removed pair. */
+            if($moved){try{self::removeOwned($old);}catch(Exception $cleanup){self::unlock($lock);return $state;}}
+            @unlink($p->data.'/transaction.json');self::unlock($lock);return $state;
+        }catch(Exception $e){
+            if($installed&&is_dir($p->overlay))self::removeOwned($p->overlay);
+            if($moved&&is_dir($old)&&!file_exists($p->overlay))rename($old,$p->overlay);
+            if($previous!==null)DuplexStore::write($p->data.'/state.json',$previous);
+            if($stage&&is_dir($stage)){
+                if(is_file($stage.'/.duplex-owner.json'))self::removeOwned($stage);
+                else {foreach(scandir($stage)as$n)if($n!=='.'&&$n!=='..'&&(is_file($stage.'/'.$n)||is_link($stage.'/'.$n)))unlink($stage.'/'.$n);rmdir($stage);}
+            }
+            @unlink($p->data.'/transaction.json');self::unlock($lock);throw $e;
+        }
+    }
+    static function disable($p){
+        $lock=self::lock($p);
+        try{
+            self::recover($p);if(file_exists($p->overlay)||is_link($p->overlay))self::inspectOwned($p->overlay);
+            $s=DuplexStore::read($p->data.'/state.json',array());$s['enabled']=false;$s['pending_restart']=true;DuplexStore::write($p->data.'/state.json',$s);
+            if(is_dir($p->overlay)){
+                $id=sha1(uniqid('',true));$old=$p->data.'/old-'.$id;
+                DuplexStore::write($p->data.'/transaction.json',array('owner'=>'duplex','old'=>basename($old)));
+                if(!rename($p->overlay,$old))throw new Exception('Не удалось отключить подмену.');
+                self::removeOwned($old);@unlink($p->data.'/transaction.json');
+            }
+            self::unlock($lock);return $s;
+        }catch(Exception $e){self::unlock($lock);throw $e;}
+    }
+    static function purgeTree($dir,$root){
+        if(is_link($dir)||realpath($dir)===false||strpos(realpath($dir).DIRECTORY_SEPARATOR,realpath($root).DIRECTORY_SEPARATOR)!==0)throw new Exception('Очистка вышла за каталог Дуплекса.');
+        foreach(scandir($dir)as$n){if($n==='.'||$n==='..')continue;$p=$dir.'/'.$n;if(is_link($p)||is_file($p)){if(!unlink($p))throw new Exception('Не удалось очистить данные Дуплекса.');}else self::purgeTree($p,$root);}
+        if(!rmdir($dir))throw new Exception('Не удалось удалить каталог Дуплекса.');
+    }
+    static function reset($p){self::disable($p);if(is_dir($p->data))self::purgeTree($p->data,$p->data);}
+    static function current($p){
+        if(!is_dir($p->overlay)||is_link($p->overlay))return false;
+        $m=DuplexStore::read($p->overlay.'/.duplex-owner.json');if(duplex_get($m,'owner')!=='duplex')return false;
+        foreach(duplex_get($m,'firmware',array())as$n=>$hash)if(@hash_file('sha256',$p->firmware.'/'.$n)!==$hash)return false;return true;
+    }
+}
