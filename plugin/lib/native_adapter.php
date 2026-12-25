@@ -2,6 +2,14 @@
 /* Native IDs and supplier actions stay with shell_ext. No content supplier is installed. */
 class DuplexNative {
     const SCOPE='000000000001';
+    static function text($value){
+        $value=html_entity_decode((string)$value,ENT_QUOTES,'UTF-8');$value=str_replace(array("\xC2\xA0","\xE2\x80\xAF","\xE2\x80\x89","\xE2\x80\x8A"),' ',$value);$value=str_replace(array("\xEF\xBF\xBD","\xC2\xAD","\xE2\x80\x8B"),'',$value);
+        if(strpos($value,'<key_')===false)return $value;
+        static $map=null;if($map===null){$map=array();$path=rtrim(getenv('FS_PREFIX'),'/').'/firmware_ext/plugins/shell_ext/translations/dune_language_russian.txt';
+            foreach((array)@file($path,FILE_IGNORE_NEW_LINES)as$line)if(preg_match('/^([A-Za-z0-9_]+)\s*=\s*(.*)$/u',$line,$m))$map[$m[1]]=$m[2];}
+        $lookup=$map;$value=preg_replace_callback('~<key_(?:local|global)>([^<]+)</key_(?:local|global)>~',function($m)use($lookup){return isset($lookup[$m[1]])?$lookup[$m[1]]:'';},$value);
+        return trim(str_replace(array('%tr%','%ext%'),'',$value));
+    }
     static function data(){return rtrim((string)getenv('FS_PREFIX'),'/').'/flashdata/plugins_data/duplex';}
     static function plain($v){return json_decode(json_encode($v),true);}
     static function get($v,$key,$default=null){return is_object($v)?(isset($v->$key)?$v->$key:$default):cbml_get($v,$key,$default);}
@@ -23,12 +31,31 @@ class DuplexNative {
         }catch(Exception $e){flock($lock,LOCK_UN);fclose($lock);throw $e;}
     }
     static function movieURL($mid){return json_encode(array('screen_id'=>'movie','filter'=>'mdb','genre_id'=>'__all_genres__','stack'=>'','movie_id'=>$mid,'flags'=>0,'s'=>-1,'e'=>-1,'play_filter'=>null,'continue_action'=>null));}
+    static function technical($mid,$url=null){
+        if(!class_exists('DataModel',false))return array();
+        $files=DataModel::get_instance()->get_files_by_movie_id($mid);$u=$url?json_decode($url,true):array();$candidates=array();
+        foreach((array)$files as$f){if((int)self::get($f,'ass_type',0)!==0)continue;
+            if(!empty($u['path'])&&self::get($f,'path')!==$u['path'])continue;
+            if(!empty($u['folder_id'])&&(string)self::get($f,'folder_id')!==(string)$u['folder_id'])continue;
+            $candidates[]=$f;
+        }
+        if(!$candidates)return array();
+        if(class_exists('MediaTags',false)){MediaTags::init_tags_order();usort($candidates,function($a,$b){return MediaTags::cmp_tag_lists((string)DuplexNative::get($a,'tags'),(string)DuplexNative::get($b,'tags'));});}
+        /* Keep one physical version. Never union DV/audio tags across files. */
+        $f=$candidates[0];$t=(string)self::get($f,'tags','');$out=array('native_tags'=>$t,'native'=>true);
+        $ext=strtolower(pathinfo((string)self::get($f,'path',''),PATHINFO_EXTENSION));
+        if(in_array($ext,array('mkv','mp4','m2ts','ts','avi','iso'),true))$out['container']=$ext;
+        foreach(array('dolby_vision_profile','dv_profile','dovi_profile')as$key){$v=self::get($f,$key);if(is_numeric($v)&&(int)$v>0&&(int)$v<=10){$out['dv_profile']=(int)$v;break;}}
+        if(empty($out['dv_profile'])&&preg_match('~(?:dvhe|dvh1)[.]0?([1-9]|10)[.]|(?:DOLBY[ -]?VISION|DOVI|DV)[ _-]*(?:PROFILE|PROFIL|P|ПРОФИЛЬ)[ .:_-]*0?([1-9]|10)\b~iu',$t,$m))$out['dv_profile']=(int)(!empty($m[1])?$m[1]:$m[2]);
+        return $out;
+    }
     static function record($movie,$url=null){
         $mid=(string)self::get($movie,'id');if(!$mid)throw new Exception('NATIVE_MISSING');
         $ext=self::get($movie,'ext');$series=(bool)self::get($movie,'series_type',false);
         $poster=(string)self::get($movie,'poster_url',self::get($movie,'thumb_url',''));
         if(class_exists('MovieHelper',false))$poster=MovieHelper::get_movie_poster_url($movie,1);
         $d=array('name'=>(string)self::get($movie,'title',''),'original_name'=>(string)self::get($movie,'native_title',''),'description'=>(string)self::get($movie,'description',''),'poster'=>$poster,'year'=>(int)self::get($movie,'year',0),'time'=>(int)self::get($movie,'duration',0),'country'=>(string)self::get($movie,'country',''),'director'=>(string)self::get($ext,'directors_str',self::get($ext,'directors','')),'actors'=>(string)self::get($ext,'actors_str',''),'genres'=>preg_split('/,\s*/u',(string)self::get($movie,'genre_str','')),'tab'=>$series?'series':'movies','age'=>(string)self::get($movie,'content_rating_str',''));
+        $technical=self::technical($mid,$url);if($technical)$d['files']=array($technical);
         $meta=array('id'=>$mid,'year'=>$d['year'],'description'=>array('ru'=>$d['description']),'sources'=>array(),'rating'=>array(),'people'=>array(),'imgBackdrops'=>array());
         foreach(array('kp_id'=>'Kinopoisk','imdb_id'=>'IMDB','tmdb_id'=>'TheMovieDB','tmdbtv_id'=>'TheMovieDBTV')as$k=>$v){$x=self::get($movie,$k);if($x)$meta['sources'][$v]=(string)$x;}
         foreach(array('rate_imdb'=>'imdb','rate_kinopoisk'=>'kp')as$k=>$v){$x=self::get($movie,$k);if((float)$x>0)$meta['rating'][$v]=array('rating'=>(float)$x);}
@@ -44,7 +71,12 @@ class DuplexNative {
             foreach((array)self::get($s,'episodes',array())as$ep)$row['episodes'][]=array('number'=>(int)self::get($ep,'number',0),'title'=>array('ru'=>(string)self::get($ep,'title','')),'description'=>array('ru'=>(string)self::get($ep,'description','')),'imgThumbnail'=>array('ru'=>(string)self::get($ep,'image_url',self::get($ep,'thumb_url',''))));
             $d['seasons'][]=$row;
         }$meta['seasons']=$d['seasons'];$meta['type']='series';}
+        $d['country']=self::text($d['country']);foreach($d['genres']as&$g)$g=self::text($g);unset($g);$d['genres']=array_values(array_filter($d['genres']));
         $cid=self::remember($mid,$url?$url:self::movieURL($mid),$d,$meta);$d['id']=$cid;return array($d,$meta);
+    }
+    static function applyTechnical($a,$d){
+        if(empty($d['files'][0]))return;
+        $f=$d['files'][0];$a->card['tech']=CbmlA2::formats($d,$f);$a->card['dv_profile']=(int)cbml_get($f,'dv_profile',0);
     }
     static function catalog(){
         $i=self::index();$out=array('items'=>array(),'tabs'=>array('movies'=>array(),'series'=>array()));

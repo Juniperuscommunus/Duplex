@@ -121,6 +121,9 @@ class CbmlA2Extra {
         $film=self::record($dir,$card,$online);if(!$film)return $card;
         $id=(string)cbml_get($film,'kinopoiskId','');
         if(ctype_digit($id))$card['sources']['Kinopoisk']=$id;
+        if(empty($card['sources']['IMDB'])&&preg_match('/^tt[0-9]{5,12}$/D',(string)cbml_get($film,'imdbId','')))$card['sources']['IMDB']=$film['imdbId'];
+        $imdb=cbml_get($film,'ratingImdb');if(is_numeric($imdb)&&$imdb>0&&$imdb<=10&&!preg_match('/(?:^|\s*•\s*)IMDb\s+/u',$card['ratings']))$card['ratings']='IMDb  '.str_replace('.',',',sprintf('%.1f',$imdb)).($card['ratings']?'     •     '.$card['ratings']:'');
+        $logo=CbmlMetadata::url(cbml_get($film,'logoUrl',''));if($logo&&(empty($card['logo'])||$card['logo']===$logo))$card['logo']=CbmlA2Source::cachedLogo($dir,$logo,1400,false);
         $rating=cbml_get($film,'ratingKinopoisk');
         if(is_numeric($rating)&&$rating>0&&$rating<=10&&!preg_match('/(?:^|\s*•\s*)КП\s+/u',$card['ratings'])){
             $parts=explode('     •     ',$card['ratings']);$at=$parts&&strpos($parts[0],'IMDb  ')===0?1:0;

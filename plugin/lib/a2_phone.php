@@ -33,10 +33,15 @@ class CbmlA2Phone {
   $host=$ip;if(is_string($port)&&ctype_digit($port)&&(int)$port>0&&(int)$port<=65535&&$port!=='80')$host.=':'.$port;
   $url='http://'.$host.'/cgi-bin/plugins/'.CbmlMenu::PLUGIN.'/kinopoisk?t='.$token;
   $path=self::path($data,$id);$qr=$data.'/a2/phone-'.$id.'.png';$png=self::qr($url);
-  $session=array('token'=>$token,'url'=>$url,'host'=>$host,'until'=>time()+300,'status'=>'pending','qr'=>$qr,'side'=>$png[1]);
+  $session=array('token'=>$token,'url'=>$url,'host'=>$host,'until'=>time()+900,'status'=>'pending','qr'=>$qr,'side'=>$png[1]);
   CbmlStore::write($path,$session);CbmlMenu::assertMutable($qr);
   if(@file_put_contents($qr,$png[0],LOCK_EX)!==strlen($png[0]))throw new Exception('PHONE_LINK_UNAVAILABLE');@chmod($qr,0644);
   return cbml_open('kp_phone:'.$id,'Ключ Кинопоиска');
+ }
+ static function authority($s){
+  $s=strtolower(trim((string)$s));if(strpos($s,'http://')===0)$s=substr($s,7);
+  if(strpos($s,'/')!==false||strpos($s,'@')!==false||strpos($s,'https:')===0)return '!invalid';
+  return preg_replace('/:80$/D','',$s);
  }
  static function same($a,$b){
   if(!is_string($a)||!is_string($b)||strlen($a)!==strlen($b))return false;
@@ -52,10 +57,14 @@ class CbmlA2Phone {
  static function receive($data,$token,$method,$post,$host='',$origin='',$length=0){
   if(!preg_match('/^[a-f0-9]{32}$/D',(string)$token))return array(403,'Ссылка недоступна. Откройте ввод ключа на телевизоре.');
   $path=self::path($data,sha1($token));$s=CbmlStore::read($path);
-  if(!$s||!self::same(cbml_get($s,'token',''),$token)||cbml_get($s,'until',0)<time()||cbml_get($s,'status')!=='pending')return array(403,'Ссылка недоступна. Откройте ввод ключа на телевизоре.');
-  if($host!==''&&!self::same($host,$s['host']))return array(403,'Ссылка недоступна.');
-  if($origin!==''&&!self::same($origin,'http://'.$s['host']))return array(403,'Ссылка недоступна.');
+  if(!$s)return array(403,'Этот QR-код больше не действует. Откройте «Ввести API-ключ с телефона» на телевизоре и отсканируйте новый код.');
+  if(cbml_get($s,'status')==='saved')return array(200,'Ключ уже сохранён на Дуне. Можно вернуться к телевизору.');
+  if(cbml_get($s,'until',0)<time())return array(410,'Время ввода истекло. На телевизоре откройте «Ввести API-ключ с телефона» заново.');
+  if(!self::same(cbml_get($s,'token',''),$token)||cbml_get($s,'status')!=='pending')return array(403,'Откройте ввод ключа на телевизоре и отсканируйте новый QR-код.');
+  if($host!==''&&!self::same(self::authority($host),self::authority($s['host'])))return array(403,'Адрес страницы отличается от QR-кода. Откройте новую ссылку с телевизора.');
   if($method==='GET')return array(200,'');
+  /* Safari may send an opaque origin with a no-referrer form. The one-time nonce and Host remain mandatory. */
+  if($origin!==''&&$origin!=='null'&&!self::same(self::authority($origin),self::authority('http://'.$s['host'])))return array(403,'Откройте страницу в Safari или Chrome и вставьте ключ ещё раз.');
   if($method!=='POST'||$length>4096)return array(400,'Не удалось принять ключ.');
   $key=trim((string)cbml_get($post,'kp_key',''));
   if(!preg_match('/^[A-Za-z0-9_-]{20,128}$/D',$key))return array(400,'Вставьте полный API-ключ Кинопоиска.');
@@ -71,7 +80,7 @@ class CbmlA2Phone {
   $label('Ключ Кинопоиска',224,120,1400,80,48);
   $label('Откройте камеру телефона\nи отсканируйте QR-код.',224,290,870,150,34);
   $label('Вставьте API-ключ в открывшуюся страницу.\nТелефон должен быть в той же сети, что и Дуня.',224,490,870,150,29);
-  $label('Ссылка действует 5 минут.\nСам ключ в QR-код не включён.',224,670,870,90,25,'#FFB8C6D5');
+  $label('Ссылка действует 15 минут.\nСам ключ в QR-код не включён.',224,670,870,90,25,'#FFB8C6D5');
   $nodes[]=a2_node('image',1240,310,$s['side'],$s['side'],array('url'=>'file://'.$s['qr'],'alpha'=>255,'keep_aspect_ratio'=>false,'upscale_enabled'=>false));
   $label(str_replace('?t=',"\n?t=",$s['url']),224,820,1420,90,22,'#FFB8C6D5');$label('RETURN · Закрыть',224,951,1400,40,24,'#FFB8C6D5');
   return array('view_kind'=>'view_gcomps','multiple_views_supported'=>false,
@@ -83,6 +92,7 @@ class CbmlA2Phone {
   $s=CbmlStore::read(self::path($data,$id));
   if(cbml_get($s,'status')==='saved')return a2_action('close_and_run',array('post_action'=>cbml_message('Ключ Кинопоиска сохранён.')));
   if(!$s||cbml_get($s,'until',0)<time())return a2_action('close_and_run',array('post_action'=>cbml_message('Ссылка истекла. Откройте ввод ключа с телефона ещё раз.')));
+  if(cbml_get($s,'until',0)<time()+300){$s['until']=time()+900;CbmlStore::write(self::path($data,$id),$s);}
   return a2_action('change_behaviour',array('actions'=>array('timer'=>cbml_input('kp_phone_tick',array('phone_id'=>$id))),'timer'=>array('delay_ms'=>1200)));
  }
 }

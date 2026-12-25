@@ -2,10 +2,12 @@
 /* Public read-only AIOMetadata configuration used in Melange's catalog.php.
    The Dune authorization suffix is only attached to Dune MDB requests. */
 class CbmlA2Source {
- const META='';
+ /* Shared read-only instance configuration published by a1d4r/dune-hd-melange, plugin/melange/catalog.php. Not a personal API key. */
+ const META='https://aiometadata.kompotik.com/stremio/e3778c33-0d0e-4d2e-a4db-a817b2d506f4/meta/movie/';
  public static $imageTransport=null;
+ public static $metadataTransport=null;
  static function cachedLogo($dir,$url,$timeout=1400,$online=true){
-  if(!preg_match('~^https://image\.tmdb\.org/t/p/[a-z0-9_]+/[A-Za-z0-9_-]+\.png$~D',(string)$url))return '';
+  if(!preg_match('~^https://(?:image\.tmdb\.org/t/p/[a-z0-9_]+/[A-Za-z0-9_-]+\.png|avatars\.mds\.yandex\.net/(?:get-kinopoisk-image|get-ott)/[A-Za-z0-9_/-]+)$~D',(string)$url))return '';
   $file=$dir.'/logo-'.sha1($url).'.png';
   if(is_file($file)&&filesize($file)>24)return 'file://'.$file;
   if(!$online)return '';
@@ -40,6 +42,7 @@ class CbmlA2Source {
   return $url;
  }
  static function fetch($url,$ms){
+  if(self::$metadataTransport)return call_user_func(self::$metadataTransport,$url,$ms);
   if(!function_exists('curl_init'))return null;
   $c=curl_init($url);$body='';
   curl_setopt($c,CURLOPT_CONNECTTIMEOUT,2);
@@ -69,23 +72,23 @@ class CbmlA2Source {
   return cbml_get($r,'code')==100?cbml_get($r,'result'):null;
  }
  static function artwork($dir,$meta,$year,$timeout=2300,$online=true){
-  $sources=cbml_get($meta,'sources',array());
-  $imdb=cbml_get($sources,'IMDB','');$tmdb=cbml_get($sources,'TheMovieDB','');
+  $type=cbml_get($meta,'type')==='series'?'series':'movie';$sources=cbml_get($meta,'sources',array());
+  $imdb=cbml_get($sources,'IMDB','');$tmdb=cbml_get($sources,$type==='series'?'TheMovieDBTV':'TheMovieDB','');
   if(preg_match('/^(?:tt)?([0-9]{5,12})$/D',$imdb,$m))$key='tt'.$m[1];
   elseif(preg_match('/^[0-9]{1,12}$/D',$tmdb))$key='tmdb:'.$tmdb;
   else return array();
-  $path=$dir.'/art-v2-'.str_replace(':','-',$key).'.json';
+  $path=$dir.'/art-v3-'.$type.'-'.str_replace(':','-',$key).'.json';
   $cache=CbmlStore::read($path);
   if(cbml_get($cache,'until',0)>time())return $cache['value'];
   if(!$online||self::META==='')return cbml_get($cache,'value',array());
-  $m=cbml_get(self::fetch(self::META.$key.'.json',$timeout),'meta');
-  $value=self::artFields($m,$key,$year);
+  $endpoint=str_replace('/meta/movie/','/meta/'.$type.'/',self::META);$m=cbml_get(self::fetch($endpoint.$key.'.json',$timeout),'meta');
+  $value=self::artFields($m,$key,$year,$type);
   if(!$value&&$cache)$value=$cache['value'];
-  CbmlStore::write($path,array('until'=>time()+($value?604800:300),'value'=>$value));
+  CbmlStore::write($path,array('until'=>time()+($value?604800:60),'value'=>$value));
   return $value;
  }
- static function artFields($m,$key,$year){
-  if(!is_array($m)||cbml_get($m,'type')!=='movie'||($year&&abs((int)cbml_get($m,'year')-$year)>1))return array();
+ static function artFields($m,$key,$year,$type='movie'){
+  if(!is_array($m)||cbml_get($m,'type')!==$type||($year&&abs((int)cbml_get($m,'year')-$year)>1))return array();
   if(!in_array($key,array(cbml_get($m,'imdb_id'),cbml_get($m,'id'),'tmdb:'.cbml_get($m,'_tmdbId')),true))return array();
   $a=array();
   if(cbml_get($m,'logoLang')==='ru'&&preg_match('~^https://(?:aiometadata\.kompotik\.com/poster-cache/logo/https://)?image\.tmdb\.org/t/p/[a-z0-9_]+/([A-Za-z0-9_-]+\.png)$~D',cbml_get($m,'logo',''),$match))

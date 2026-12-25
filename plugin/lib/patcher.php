@@ -1,11 +1,12 @@
 <?php
 require_once dirname(__FILE__).'/storage.php';
+require_once dirname(__FILE__).'/registration.php';
 class DuplexPatcher {
     const ABI=1;
     static function replaceOnce($s,$old,$new){if(substr_count($s,$old)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');return str_replace($old,$new,$s);}
     static function source($p){
         $out=array();foreach(array('main.php','main_plugin.php')as$n){$s=@file_get_contents($p->firmware.'/'.$n);if(!is_string($s)||strlen($s)<100)throw new Exception('Не найдены компоненты текущей прошивки.');$out[$n]=$s;}
-        foreach(array('class MainPlugin extends DefaultDunePlugin','new MovieScreen(','function get_screen_by_url','function handle_user_input')as$a)if(substr_count($out['main_plugin.php'],$a)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');
+        foreach(array('class MainPlugin extends DefaultDunePlugin','new MovieScreen(')as$a)if(substr_count($out['main_plugin.php'],$a)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');
         $contracts=array('movies/movie_screen.php'=>array('function get_normal_play_action'),'movies/movie_list_screen.php'=>array('class MovieListScreen'),'movies/rows_screen_common.php'=>array('function update_rows_info','function parse_item_id'),'main_stack.php'=>array('function sync_current_folder'),'lib/default_dune_plugin.php'=>array('function get_folder_view_v2','function get_folder_rows'));
         foreach($contracts as$n=>$tokens){$s=@file_get_contents($p->firmware.'/'.$n);foreach($tokens as$t)if(!$s||strpos($s,$t)===false)throw new Exception('В прошивке отсутствует нужный интерфейс медиатеки.');}
         return $out;
@@ -22,15 +23,18 @@ class DuplexPatcher {
         $main=self::replaceOnce($source['main.php'],'<?php','<?php'.$guard);
         $main=self::replaceOnce($main,"require 'main_plugin.php';",'require '.$overlay.'.\'/main_plugin.php\';');
         $main=self::replaceOnce($main,"DefaultDunePluginFw::\$plugin_class_name = 'MainPlugin';","DefaultDunePluginFw::\$plugin_class_name = 'DuplexShellPlugin';");
-        $mp=preg_replace('/\?>\s*$/D','',$source['main_plugin.php']);$mp.="\n/* DUPLEX_RUNTIME_V1 */\nrequire_once ".$plugin.".'/lib/runtime.php';\n";
+        $mp=self::replaceOnce($source['main_plugin.php'],'new GenreRowsScreen(','new DuplexGenreRowsScreen(');
+        $mp=preg_replace('/\?>\s*$/D','',$mp);$mp.="\n/* DUPLEX_RUNTIME_V1 */\nrequire_once ".$plugin.".'/lib/runtime.php';\n";
         return array('main.php'=>$main,'main_plugin.php'=>$mp);
     }
     static function manifest($p,$generated,$source,$id){
-        $m=array('owner'=>'duplex','abi'=>self::ABI,'integration'=>$id,'firmware'=>array(),'files'=>array(),'links'=>array());
+        $m=array('owner'=>'duplex','abi'=>self::ABI,'integration'=>$id,'firmware'=>array(),'files'=>array(),'copies'=>array(),'links'=>array());
         foreach($source as$n=>$s)$m['firmware'][$n]=hash('sha256',$s);
         foreach(array('movies/movie_screen.php','movies/movie_helper.php','movies/movie_list_screen.php','movies/rows_screen_common.php','movies/dunemdb_cache.php','movies/custom_dunemdb.php','main_stack.php','lib/default_dune_plugin.php')as$n)$m['firmware'][$n]=hash_file('sha256',$p->firmware.'/'.$n);
         foreach($generated as$n=>$s)$m['files'][$n]=hash('sha256',$s);
-        foreach(scandir($p->firmware)as$n){if($n==='.'||$n==='..'||isset($generated[$n]))continue;$m['links'][$n]=$p->firmware.'/'.$n;}
+        /* The native Android manifest reader does not follow plugin symlinks. Keep registration metadata byte-identical to the current firmware. */
+        foreach(array('dune_plugin.xml','dune_plugin.sign','dune_plugin_signer_id.txt')as$n)if(is_file($p->firmware.'/'.$n)){$m['copies'][$n]=hash_file('sha256',$p->firmware.'/'.$n);$m['firmware'][$n]=$m['copies'][$n];}
+        foreach(scandir($p->firmware)as$n){if($n==='.'||$n==='..'||isset($generated[$n])||isset($m['copies'][$n]))continue;$m['links'][$n]='../../../firmware_ext/plugins/shell_ext/'.$n;}
         return $m;
     }
     static function inspectOwned($dir){
@@ -40,6 +44,9 @@ class DuplexPatcher {
         $keys=array_keys(duplex_get($m,'files',array()));sort($keys);if($keys!==array('main.php','main_plugin.php'))throw new Exception('Некорректный журнал подмены.');
         $expected=array('.duplex-owner.json'=>true);
         foreach($m['files']as$n=>$hash){if(is_link($dir.'/'.$n)||!preg_match('/^[a-f0-9]{64}$/D',$hash)||@hash_file('sha256',$dir.'/'.$n)!==$hash)throw new Exception('Файлы shell_ext изменены вне Дуплекса. Они сохранены.');$expected[$n]=true;}
+        foreach(duplex_get($m,'copies',array())as$n=>$hash){
+            if(!in_array($n,array('dune_plugin.xml','dune_plugin.sign','dune_plugin_signer_id.txt'),true)||isset($expected[$n])||is_link($dir.'/'.$n)||@hash_file('sha256',$dir.'/'.$n)!==$hash)throw new Exception('Регистрационные файлы оболочки изменены вне Дуплекса. Они сохранены.');$expected[$n]=true;
+        }
         foreach(duplex_get($m,'links',array())as$n=>$target){
             if(basename($n)!==$n||$n==='.'||$n==='..'||isset($expected[$n])||!is_link($dir.'/'.$n)||readlink($dir.'/'.$n)!==$target)throw new Exception('Локальные ссылки изменены вне Дуплекса. Они сохранены.');$expected[$n]=true;
         }
@@ -49,6 +56,7 @@ class DuplexPatcher {
     static function removeOwned($dir){
         $m=self::inspectOwned($dir);
         foreach(array_keys($m['links'])as$n)if(!unlink($dir.'/'.$n))throw new Exception('Не удалось убрать собственную ссылку.');
+        foreach(array_keys(duplex_get($m,'copies',array()))as$n)if(!unlink($dir.'/'.$n))throw new Exception('Не удалось убрать собственный регистрационный файл.');
         foreach(array_keys($m['files'])as$n)if(!unlink($dir.'/'.$n))throw new Exception('Не удалось убрать собственный файл.');
         if(!unlink($dir.'/.duplex-owner.json')||!rmdir($dir))throw new Exception('Не удалось завершить очистку.');
     }
@@ -81,6 +89,7 @@ class DuplexPatcher {
             $stage=$p->data.'/stage-'.$id;$old=$p->data.'/old-'.$id;if(!mkdir($stage,0700))throw new Exception('Не удалось подготовить подмену.');
             $m=self::manifest($p,$generated,$source,$id);
             foreach($generated as$n=>$s){if(file_put_contents($stage.'/'.$n,$s)!==strlen($s))throw new Exception('Не удалось записать подмену.');chmod($stage.'/'.$n,0644);self::lint($stage.'/'.$n);}
+            foreach($m['copies']as$n=>$hash){$bytes=file_get_contents($p->firmware.'/'.$n);if(hash('sha256',$bytes)!==$hash||file_put_contents($stage.'/'.$n,$bytes)!==strlen($bytes))throw new Exception('Не удалось подготовить регистрацию оболочки.');chmod($stage.'/'.$n,0644);}
             foreach($m['links']as$n=>$target)if(!symlink($target,$stage.'/'.$n))throw new Exception('Устройство не поддерживает необходимые ссылки.');
             DuplexStore::write($stage.'/.duplex-owner.json',$m);self::inspectOwned($stage);self::failpoint('prepared');
             foreach(glob($p->plugin.'/lib/*.php')as$php)self::lint($php);
@@ -89,7 +98,7 @@ class DuplexPatcher {
             if(is_dir($p->overlay)){if(!rename($p->overlay,$old))throw new Exception('Не удалось подготовить замену.');$moved=true;}
             self::failpoint('retired');
             if(!rename($stage,$p->overlay))throw new Exception('Не удалось применить подмену.');$installed=true;self::failpoint('installed');
-            $state['enabled']=true;$state['integration']=$id;$state['firmware']=$m['firmware'];$state['pending_restart']=true;
+            unset($state['error']);$state['enabled']=true;$state['integration']=$id;$state['firmware']=$m['firmware'];$state['pending_restart']=true;
             DuplexStore::write($p->data.'/state.json',$state);
             /* A cleanup failure must never roll a committed working pair back to a half-removed pair. */
             if($moved){try{self::removeOwned($old);}catch(Exception $cleanup){self::unlock($lock);return $state;}}
@@ -105,6 +114,16 @@ class DuplexPatcher {
             @unlink($p->data.'/transaction.json');self::unlock($lock);throw $e;
         }
     }
+    static function invalidateMovieViews($p){
+        $src=@file_get_contents($p->firmware.'/common/ui_dirty.php');if(!$src)return;
+        if(!preg_match('~const\s+EPFS_DIRTY_PATH\s*=\s*"(/tmp/ui/dirty/[A-Za-z0-9_-]+)"~',$src,$path))return;
+        $mask=0;foreach(array('MC_SINGLE','MC_SERIES','ALL_SINGLE','ALL_SERIES','OTHER_SINGLE','OTHER_SERIES')as$name){
+            if(!preg_match('/const\s+FLAG_'.$name.'\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/',$src,$m))return;$mask|=intval($m[1],strpos($m[1],'0x')===0?16:10);
+        }
+        if(preg_match('/const\s+FLAG_TV\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/',$src,$m)&&($mask&intval($m[1],strpos($m[1],'0x')===0?16:10)))return;
+        $dest=$p->base.$path[1];if(!is_dir(dirname($dest)))@mkdir(dirname($dest),0755,true);$fp=@fopen($dest,'c+');if(!$fp)return;
+        if(flock($fp,LOCK_EX)){$raw=trim(stream_get_contents($fp));if($raw===''||ctype_digit($raw)){$value=((int)$raw)|$mask;rewind($fp);ftruncate($fp,0);fwrite($fp,(string)$value);fflush($fp);}flock($fp,LOCK_UN);}fclose($fp);
+    }
     static function disable($p){
         $lock=self::lock($p);
         try{
@@ -116,6 +135,7 @@ class DuplexPatcher {
                 if(!rename($p->overlay,$old))throw new Exception('Не удалось отключить подмену.');
                 self::removeOwned($old);@unlink($p->data.'/transaction.json');
             }
+            DuplexRegistration::restore($p);self::invalidateMovieViews($p);
             self::unlock($lock);return $s;
         }catch(Exception $e){self::unlock($lock);throw $e;}
     }

@@ -7,6 +7,7 @@ class DuplexShellPlugin extends MainPlugin {
     function __construct(){
         parent::__construct();
         $p=new DuplexPaths(null,dirname(dirname(__FILE__)));$s=DuplexStore::read($p->data.'/state.json',array());
+        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse12';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
         DuplexStore::write($p->data.'/active.json',array('integration'=>duplex_get($s,'integration'),'pid'=>getmypid(),'at'=>time()));
     }
     private function ownURL($url){return is_string($url)&&(strpos($url,'a2v19:')===0||strpos($url,'a2e19:')===0||strpos($url,'a2w:')===0);}
@@ -25,7 +26,7 @@ class DuplexShellPlugin extends MainPlugin {
         list($d,$meta)=DuplexNative::record($movie,$url);$data=DuplexNative::data();
         CbmlA2Load::begin(rtrim(getenv('FS_PREFIX'),'/'),$data,new DuplexApi(),$d,$meta,DuplexNative::catalog());
         $a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$d['id'],array('parent_sel_state'=>$sel));
-        DuplexNative::enrich($a,$movie);CbmlStore::write($a->path,$a->card);return $a->view();
+        DuplexNative::applyTechnical($a,$d);DuplexNative::enrich($a,$movie);CbmlStore::write($a->path,$a->card);return $a->view();
     }
     public function get_folder_view_v2($url,$sel,&$cookies){
         $s=DuplexStore::read(DuplexNative::data().'/state.json');
@@ -37,10 +38,10 @@ class DuplexShellPlugin extends MainPlugin {
             try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){hd_print('Duplex: native card fallback');}
         }
         $v=parent::get_folder_view_v2($url,$sel,$cookies);
-        return DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;
+        return DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;
     }
     public function get_regular_folder_items($url,$from,&$cookies){$v=parent::get_regular_folder_items($url,$from,$cookies);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;}
-    public function get_next_folder_view($url,&$cookies){$v=parent::get_next_folder_view($url,$cookies);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;}
+    public function get_next_folder_view($url,&$cookies){$v=parent::get_next_folder_view($url,$cookies);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;}
     public function get_folder_rows($url,$ids){$v=parent::get_folder_rows($url,$ids);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;}
     public function handle_user_input(&$user_input,&$cookies){
         $in=DuplexNative::plain($user_input);$handler=cbml_get($in,'handler_id');$id=cbml_get($in,'control_id','');
@@ -48,13 +49,13 @@ class DuplexShellPlugin extends MainPlugin {
         if(empty($s['enabled']))return $handler==='duplex'?cbml_action('close_and_run',array('post_action'=>null)):parent::handle_user_input($user_input,$cookies);
         if($handler==='duplex')return $this->duplexInput($in,$cookies);
         $a=parent::handle_user_input($user_input,$cookies);
-        $parent=cbml_get($in,'parent_media_url','');
+        $parent=DuplexBrowse::parentURL($in);
         if($id==='plugin_rows_info_update'&&$parent&&DuplexBrowse::movieList($this,$parent))return DuplexBrowse::info($a,$in,$this);
         return $a;
     }
     private function duplexInput($in,&$cookies){
         $id=cbml_get($in,'control_id','');$data=DuplexNative::data();$scope=DuplexNative::SCOPE;
-        if($id==='browse_tick')return DuplexBrowse::tick($this,cbml_get($in,'token',''));
+        if($id==='browse_tick')return DuplexBrowse::decorate(DuplexBrowse::tick($this,cbml_get($in,'token',''),$in),$in);
         if($id==='native_play'){
             $url=DuplexNative::url(cbml_get($in,'movie_id',''));$params=json_decode($url,true);
             /* Keep path/folder/tags/history and use the live registry; always show method choices. */

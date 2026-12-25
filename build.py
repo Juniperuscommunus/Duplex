@@ -33,7 +33,9 @@ def verify(php):
     manifest = ET.parse(PLUGIN / 'dune_plugin.xml').getroot()
     assert manifest.findtext('name') == 'duplex'
     assert manifest.findtext('./entry_points/entry_point/parent_media_url') == 'setup://applications'
-    assert not manifest.findtext('./entry_points/entry_point/badge_icon_url')
+    assert manifest.findtext('./entry_points/entry_point/icon_url') == 'plugin_file://icons/cover-transparent.png'
+    assert manifest.findtext('./entry_points/entry_point/badge_icon_url') == 'plugin_file://icons/plugin.png'
+    assert manifest.findtext('./entry_points/entry_point/override_default_badge') == 'yes'
     assert manifest.find('./params/movie_suppliers') is None
     for p in PLUGIN.rglob('*'):
         if not p.is_file():
@@ -41,7 +43,10 @@ def verify(php):
         assert p.name not in {'kinopoisk.json', 'access.json', 'state.json', 'native-index.json'}
         if p.suffix in {'.php', '.json', '.xml', '.sh'}:
             text = p.read_text(encoding='utf-8-sig')
-            assert not re.search(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', text, re.I), f'Credential-like literal: {p}'
+            # One published, shared read-only metadata configuration is public.
+            public_metadata = 'https://aiometadata.kompotik.com/stremio/e3778c33-0d0e-4d2e-a4db-a817b2d506f4/meta/movie/'
+            scanned = text.replace(public_metadata, 'PUBLIC_METADATA_CONFIG') if p.name == 'a2_source.php' else text
+            assert not re.search(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', scanned, re.I), f'Credential-like literal: {p}'
             assert 'protected-api.com' not in text and 'aiometadata.elfhosted.com' not in text
     print(f'PHP syntax: {len(files)} files; manifest and public-package checks passed')
 

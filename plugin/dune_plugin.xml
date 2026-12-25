@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <dune_plugin>
   <type>php</type><name>duplex</name><caption>Дуплекс</caption>
-  <version>0.1.0</version><version_index>100</version_index><release_date>2026.12.25</release_date>
+  <version>0.1.1</version><version_index>101</version_index><release_date>2026.12.25</release_date>
   <icon_url>plugin_file://icons/plugin.png</icon_url><debug>false</debug>
   <params><program>main.php</program></params>
   <check_update><schema>2</schema>
@@ -10,8 +10,8 @@
   </check_update>
   <entry_points><entry_point>
     <parent_media_url>setup://applications</parent_media_url><media_url>settings</media_url><caption>Дуплекс</caption>
-    <icon_url>plugin_file://icons/plugin.png</icon_url><small_icon_url>plugin_file://icons/plugin.png</small_icon_url>
-    <badge_icon_url></badge_icon_url><override_default_badge>yes</override_default_badge>
+    <icon_url>plugin_file://icons/cover-transparent.png</icon_url><small_icon_url>plugin_file://icons/plugin.png</small_icon_url>
+    <badge_icon_url>plugin_file://icons/plugin.png</badge_icon_url><override_default_badge>yes</override_default_badge>
     <actions><key_enter><type>plugin_open_folder</type></key_enter></actions>
   </entry_point></entry_points>
   <global_actions>

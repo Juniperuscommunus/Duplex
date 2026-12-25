@@ -7,6 +7,7 @@ abstract class DunePluginFw {public static $instance;abstract function call_plug
 class DuneSystem {public static $properties=array();}
 DuneSystem::$properties=array('install_dir_path'=>$plugin,'data_dir_path'=>$base.'/flashdata/plugins_data/duplex');
 require $plugin.'/main.php';
+CbmlA2Source::$metadataTransport=function($url,$ms){return null;};
 $fw=DunePluginFw::$instance;
 $initial=json_decode($fw->call_plugin(json_encode(array('op_type_code'=>'get_folder_view','input_data'=>array('media_url'=>'settings')))),true);
 check(!$initial['is_error']&&$initial['data']['view_kind']==='view_controls','settings entry opens');
@@ -57,7 +58,18 @@ $resolved=$resolver->get($customSeed);check($resolved['imgLogo']['ru']==='https:
 $token=str_repeat('d',32);$phone=CbmlA2Phone::path($data,sha1($token));CbmlStore::write($phone,array('token'=>$token,'host'=>'192.0.2.1','until'=>time()+300,'status'=>'pending'));
 check(cbml_get(CbmlA2Phone::receive($data,$token,'POST',array('kp_key'=>'test_key_for_kinopoisk_00000000'),'other-host'),0)===403,'phone wrong host rejected');
 $r=CbmlA2Phone::receive($data,$token,'POST',array('kp_key'=>'test_key_for_kinopoisk_00000000'),'192.0.2.1');check($r[0]===200&&strpos($r[1],'test_key_')===false,'phone saves without reflecting key');
-check(cbml_get(CbmlA2Phone::receive($data,$token,'GET',array(),'192.0.2.1'),0)===403,'phone token consumed once');
+check(cbml_get(CbmlA2Phone::receive($data,$token,'GET',array(),'192.0.2.1'),0)===200,'phone consumed link reports saved without showing form');
+$beforeKey=CbmlA2Extra::key($data.'/a2/settings');
+CbmlA2Phone::receive($data,$token,'POST',array('kp_key'=>'replacement_key_00000000000000'),'192.0.2.1');
+check(CbmlA2Extra::key($data.'/a2/settings')===$beforeKey,'consumed token cannot replace key');
+$token2=str_repeat('e',32);$phone2=CbmlA2Phone::path($data,sha1($token2));
+CbmlStore::write($phone2,array('token'=>$token2,'host'=>'192.0.2.1','until'=>time()+300,'status'=>'pending'));
+check(cbml_get(CbmlA2Phone::receive($data,$token2,'GET',array(),'192.0.2.1:80','null'),0)===200,'mobile GET accepts default port and opaque scanner origin');
+check(cbml_get(CbmlA2Phone::receive($data,$token2,'POST',array('kp_key'=>'other_test_key_00000000000000'),'192.0.2.1:80','http://192.0.2.1:80'),0)===200,'mobile POST accepts equivalent origin and default port');
+$token3=str_repeat('f',32);$phone3=CbmlA2Phone::path($data,sha1($token3));
+CbmlStore::write($phone3,array('token'=>$token3,'host'=>'192.0.2.1','until'=>time()+300,'status'=>'pending'));
+check(cbml_get(CbmlA2Phone::receive($data,$token3,'POST',array('kp_key'=>'safari_test_key_00000000000000'),'192.0.2.1','http://other-host'),0)===403,'cross-site form still rejected');
+check(cbml_get(CbmlA2Phone::receive($data,$token3,'POST',array('kp_key'=>'safari_test_key_00000000000000'),'192.0.2.1','null'),0)===200,'Safari opaque Origin POST saves using the one-time nonce');
 $qr=CbmlA2Phone::qr('http://192.0.2.1/one-time');check(substr($qr[0],0,8)==="\x89PNG\r\n\x1a\n",'QR renderer produces PNG');
 
 /* Parent results are sentinel native structures; non-movie operations must be identical. */
@@ -65,7 +77,7 @@ if(getenv('DUPLEX_TEST_FIRMWARE_ROOT'))require getenv('DUPLEX_TEST_FIRMWARE_ROOT
 else {class MediaURL {private $map;static function decode($s){$o=new self();$o->map=json_decode($s);return $o;}static function encode($u){return json_encode($u);}function __get($key){return isset($this->map->$key)?$this->map->$key:null;}function __isset($key){return isset($this->map->$key);}}}
 class HD {static function get($v,$k,$d=null){return DuplexNative::get($v,$k,$d);}}
 function hd_print($s){}
-class MovieListScreen {function get_action_map($u,&$cookies){return array('key_enter'=>array('handler_string_id'=>'native-enter'));}}
+class MovieListScreen {function get_action_map($u,&$cookies){return array('key_enter'=>array('handler_string_id'=>'screen-enter'));}}
 class GenreRowsScreen extends MovieListScreen {}
 class MovieHelper {static function get_movie_poster_url($m,$n){return $m->poster_url;}static function filter_is_mc($filter){return $filter==='folder';}}
 class MainHelper {public static $stack,$movie_helper,$movie_screen;}
@@ -98,5 +110,78 @@ $grid=array('media_url'=>$original,'view_item_params'=>array('icon_path'=>'https
 check(strpos($rounded['view_item_params']['icon_path'],'/cgi-bin/plugins/duplex/image?i=')!==false,'grid nested poster receives rounded mask');
 $row=array('id'=>'icon:0:1:'.$movie->id,'icon_url'=>'https://example.invalid/strip.jpg','stickers'=>array(array('icon_url'=>'https://example.invalid/sticker.jpg')));$rounded=DuplexBrowse::covers($row);
 check(strpos($rounded['icon_url'],'/cgi-bin/plugins/duplex/image?i=')!==false&&$rounded['stickers']===$row['stickers'],'strip cover rounded without changing stickers');
+@mkdir($base.'/firmware_ext/plugins/shell_ext/translations',0700,true);
+file_put_contents($base.'/firmware_ext/plugins/shell_ext/translations/dune_language_russian.txt',"genre_crime = Криминал\ncountry_us = США\n");
+check(DuplexNative::text('%tr%<key_local>genre_crime</key_local>')==='Криминал','native genre marker resolved to readable text');
+check(DuplexNative::text('<key_local>country_us</key_local>')==='США','native country marker resolved to readable text');
+
+/* Real-shaped native cache URLs and version-specific tags, without file probing. */
+$cacheUrl='cached_image://mdb/movie_poster/'.str_repeat('1',24).'.jpg:https://example.invalid/poster.jpg';
+check(CbmlA2Images::source($cacheUrl,false)==='https://example.invalid/poster.jpg','native cache wrapper falls back to original artwork');
+$cacheDir=$base.'/flashdata/image_cache/mdb/movie_poster';@mkdir($cacheDir,0700,true);file_put_contents($cacheDir.'/'.str_repeat('1',24).'.jpg','cached');
+check(CbmlA2Images::source($cacheUrl,false)===$cacheDir.'/'.str_repeat('1',24).'.jpg','native artwork reuses existing disk cache');
+$maskedNative=DuplexBrowse::covers(array('id'=>'icon:0:1:'.$movie->id,'icon_url'=>$cacheUrl));check(strpos($maskedNative['icon_url'],'/cgi-bin/plugins/duplex/image?i=')!==false,'native cache poster is masked');
+class DataModel {public static $files=array();static function get_instance(){return new self();}function get_files_by_movie_id($id){return self::$files;}}
+DataModel::$files=array((object)array('path'=>'first.mkv','folder_id'=>'disk','tags'=>'Blu-ray,MKV,4K,DV,HEVC,Atmos,7.1','ass_type'=>0),(object)array('path'=>'other.mp4','folder_id'=>'disk','tags'=>'MP4,1080,HDR10,AVC,DD,5.1','ass_type'=>0));
+$t=DuplexNative::technical($movie->id,json_encode(array('path'=>'other.mp4','folder_id'=>'disk')));$tags=CbmlA2::formats(array('name'=>'Ignore 4K Dolby Vision title'),$t);
+check($t['container']==='mp4'&&in_array('1080',$tags,true)&&!in_array('dv',$tags,true)&&!in_array('4k',$tags,true),'selected FHD version never borrows 4K or DV from another file');
+$t=DuplexNative::technical($movie->id,json_encode(array('path'=>'first.mkv','folder_id'=>'disk')));$tags=CbmlA2::formats(array(),$t);
+check(in_array('mkv',$tags,true)&&in_array('bluray',$tags,true)&&in_array('atmos',$tags,true),'container, source and audio from one known native file');
+check(empty($t['dv_profile']),'plain DV tag never invents a profile');
+DataModel::$files[0]->dv_profile=7;$t=DuplexNative::technical($movie->id,json_encode(array('path'=>'first.mkv','folder_id'=>'disk')));
+check(in_array('dv-p7',CbmlA2::formats(array(),$t),true),'explicit DV profile uses a profile badge');
+unset(DataModel::$files[0]->dv_profile);DataModel::$files[0]->tags='MKV,4K,dvhe.05.06,HEVC';$t=DuplexNative::technical($movie->id,json_encode(array('path'=>'first.mkv','folder_id'=>'disk')));
+check(cbml_get($t,'dv_profile')===5,'explicit codec descriptor supplies DV profile');
+class ReviewFixture {public $card,$path,$data,$reviewRows=null,$pos=array(3,0);function reviews(){return CbmlA2Reviews::batch($this);}function update($v){return $this->reviews();}}
+$rf=new ReviewFixture();$rf->data=$base.'/reviews';$rf->path=$rf->data.'/card.json';$rf->card=array('name'=>'Fixture','sources'=>array('Kinopoisk'=>'123456'));
+$items=array();for($n=1;$n<=20;$n++)$items[]=array('kinopoiskId'=>$n,'title'=>'Review '.$n,'description'=>'Body '.$n,'author'=>'Author');
+CbmlStore::write($rf->data.'/kp-'.sha1(CbmlA2Reviews::path('123456',1)).'.json',array('until'=>time()+3600,'value'=>array('totalPages'=>1,'items'=>$items)));
+$r=CbmlA2Reviews::batch($rf);check(count($r)===8&&empty($r[0]['_prev'])&&!empty($r[7]['_next']),'first page contains seven reviews and only next navigation');
+$r=CbmlA2Reviews::next($rf);check(!empty($r[0]['_prev'])&&$r[1]['id']==='8'&&$r[8]['offset']===14,'next page has previous tile without counting it as a review');
+$r=CbmlA2Reviews::next($rf);check(!empty($r[0]['_prev'])&&$r[1]['id']==='15'&&empty($r[count($r)-1]['_next']),'last page has previous navigation and no spurious next');
+$r=CbmlA2Reviews::previous($rf);check($r[1]['id']==='8'&&CbmlA2Reviews::offset($rf)===7,'previous page returns to exact prior review batch');
+$r=CbmlA2Reviews::previous($rf);check($r[0]['id']==='1'&&empty($r[0]['_prev'])&&CbmlA2Reviews::offset($rf)===0,'previous returns to beginning without an extra nav tile');
+$reviewState=CbmlStore::read($rf->path.'.reviews-load21');check($reviewState['stage']==='cancelled','backward navigation cancels pending next-page worker');
+$ri=array('view_kind'=>'view_rows','data'=>array('pane'=>array('header_enabled'=>true,'rows'=>array())));$ri=DuplexBrowse::covers($ri);
+check($ri['data']['pane']['header_enabled']===true&&$ri['data']['pane']['min_header_width']===1,'movie categories remain enabled while the collapsed header uses the smallest positive margin');
+
+
+/* Browse timers update only the selected movie's info, keeping native rows/actions. */
+$parent=json_encode(array('screen_id'=>'genre_rows','filter'=>'mdb','series'=>0));
+$ri['data']['actions']=array('key_enter'=>array('handler_string_id'=>'native-enter'));
+$watched=DuplexBrowse::watchView($ri,$parent);
+check($watched['data']['actions']['key_enter']===$ri['data']['actions']['key_enter']&&isset($watched['data']['actions']['timer']),'browse polling preserves native actions and category navigation');
+$state=array('cid'=>$cid,'input'=>array('parent_media_url'=>$parent,'item_id'=>'icon:0:0:'.$movie->id),'header'=>'not-yet-rendered','until'=>microtime(true)+30,'bg'=>'cached_image://fixture','original'=>array('data'=>array('info'=>array('item_id'=>'icon:0:0:'.$movie->id,'folder_key'=>$parent,'bg_url'=>'cached_image://fixture'))));
+CbmlStore::write($data.'/browse.json',$state);
+$context=array('browse_parent'=>$parent,'topmenu_root_id'=>'plugin:shell_ext:movies_all');
+$tick=DuplexBrowse::tick($duplex,'',$context);
+check($tick['handler_string_id']==='change_behaviour'&&$tick['data']['post_action']['handler_string_id']==='plugin_update_rows_info'&&!empty($tick['data']['post_action']['data']['clear_cache']),'late metadata re-requests the current info without rebuilding rows');
+check($tick['data']['actions']['key_enter']['handler_string_id']==='native-enter','browse tick preserves the native view action map');
+$tick=DuplexBrowse::tick($duplex,'',$context);
+check(empty($tick['data']['post_action']),'unchanged metadata does not redraw');
+$context['selected_item_id']='icon:0:1:'.str_repeat('7',24);$s=CbmlStore::read($data.'/browse.json');$s['until']=microtime(true)-10;CbmlStore::write($data.'/browse.json',$s);
+$tick=DuplexBrowse::tick($duplex,'',$context);
+check(!empty($tick['data']['post_action']['data']['clear_cache']),'cached selection re-requests its info after the previous polling window');
+unset($context['selected_item_id']);
+$context['selected_header']='1';$tick=DuplexBrowse::tick($duplex,'',$context);check(empty($tick['data']['post_action']),'category navigation does not redraw movie info');unset($context['selected_header']);
+$context['topmenu_root_id']='plugin:shell_ext:tv';
+check(DuplexBrowse::tick($duplex,'',$context)===null,'late movie timer cannot alter the TV tab');
+$context['topmenu_root_id']='plugin:shell_ext:movies_all';$context['parent_media_url']='a2w:movie';
+check(DuplexBrowse::tick($duplex,'',$context)===null,'late browse timer cannot alter an open info sheet');
+$logo='https://image.tmdb.org/t/p/w780/RussianTitle.png';
+$localLogo=$a->data.'/logo-'.sha1($logo).'.png';file_put_contents($localLogo,$qr[0]);
+$a->card['sources']=array('IMDB'=>'tt1234567');$a->card['year']=2020;$a->card['is_series']=false;$a->card['logo']='';
+CbmlStore::write($a->data.'/art-v3-movie-tt1234567.json',array('until'=>time()+3600,'value'=>array('logo'=>$logo)));
+$header=$a->headerNodes();
+check($header[0]['kind']==='image'&&$header[0]['specific_def']['url']==='file://'.$localLogo,'first header prefers a cached Russian PNG even when card logo is empty');
+$artMeta=array('type'=>'series','id'=>'tt1234567','year'=>2020,'logoLang'=>'ru','logo'=>$logo);
+$seriesArt=CbmlA2Source::artFields($artMeta,'tt1234567',2020,'series');check(!empty($seriesArt['logo']),'series artwork accepts matching source and year');
+check(CbmlA2Source::artFields($artMeta,'tt9999999',2020,'series')===array()&&CbmlA2Source::artFields($artMeta,'tt1234567',2025,'series')===array(),'artwork rejects another title or year');
+$dp=new DuplexPaths($base.'/dirty-fixture',$plugin);@mkdir($dp->firmware.'/common',0700,true);
+file_put_contents($dp->firmware.'/common/ui_dirty.php','<?php class FixtureDirty {const EPFS_DIRTY_PATH = "/tmp/ui/dirty/epfs"; const FLAG_MC_SINGLE=1; const FLAG_MC_SERIES=2; const FLAG_ALL_SINGLE=16; const FLAG_ALL_SERIES=32; const FLAG_OTHER_SINGLE=64; const FLAG_OTHER_SERIES=128; const FLAG_TV=1024;}');
+@mkdir($dp->base.'/tmp/ui/dirty',0700,true);file_put_contents($dp->base.'/tmp/ui/dirty/epfs','3072');
+DuplexPatcher::invalidateMovieViews($dp);$dirty=(int)file_get_contents($dp->base.'/tmp/ui/dirty/epfs');
+check($dirty===(3072|243),'rollback invalidates movie views while preserving existing TV and Home flags');
+
 DuplexPatcher::purgeTree($base,$base);
 echo 'UI, settings, phone, native IDs and TV: '.$checks." checks passed\n";

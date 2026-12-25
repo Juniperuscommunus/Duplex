@@ -13,7 +13,15 @@ class CbmlA2Images {
  static function enabled(){if(self::$enabled!==null)return self::$enabled;return self::$enabled=(getenv('FS_PREFIX')!==''&&self::binary()!=='');}
  static function source($url,$validate=true){
   if(preg_match('~^plugin_file://(?:%duplex%/)?a2/([a-z0-9_-]+\.png)$~D',$url,$m))return self::root().'/a2/'.$m[1];
-  if(substr($url,0,7)==='file://'&&class_exists('CbmlA2Editor')){$local=CbmlA2Editor::localImage(substr($url,7),$validate);return $local?substr($local,7):'';}
+  if(substr($url,0,7)==='file://'&&class_exists('CbmlA2Editor')){$local=CbmlA2Editor::localImage(substr($url,7),$validate);if($local)return substr($local,7);}
+  if(preg_match('~^cached_image://(mdb/(?:movie_poster|coll_poster|person_photo|movie_fanart)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png)):(https?://.+)$~D',$url,$m)){
+   $path=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/image_cache/'.$m[1];
+   return is_file($path)?$path:CbmlMetadata::url($m[2]);
+  }
+  if(preg_match('~^(?:file://)?(/flashdata/(?:image_cache/mdb/(?:movie_poster|coll_poster|person_photo|movie_fanart)|main_screen_items/@Movies)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png))$~D',$url,$m)){
+   $path=rtrim(getenv('FS_PREFIX'),'/').$m[1];return !$validate||is_file($path)?$path:'';
+  }
+  if(preg_match('~^plugin_file://(?:%shell_ext%/)?icons/(no_movie_poster\.png)$~D',$url,$m))return rtrim(getenv('FS_PREFIX'),'/').'/firmware_ext/plugins/shell_ext/icons/'.$m[1];
   return CbmlMetadata::url($url);
  }
  static function url($url,$w,$h,$radius,$fit='stretch'){

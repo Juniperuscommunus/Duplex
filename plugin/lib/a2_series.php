@@ -77,7 +77,7 @@ class CbmlA2Series extends CbmlA2 {
   $saved=(int)CbmlStore::read($this->path.'.season');
   $this->seasonIndex=max(0,min(max(0,count($this->seasons())-1),is_array($state)&&count($state)>=3?(int)$state[2]:$saved));
   if(is_array($state)&&count($state)>=2){$this->pos=array(max(0,min(6,(int)$state[0])),max(0,(int)$state[1]));}
-  if($this->pos[0]===5&&isset($state[5])&&$state[5]!==CbmlA2Reviews::offset($this))$this->pos[1]=0;
+  if($this->pos[0]===5&&isset($state[5])&&$state[5]!==CbmlA2Reviews::offset($this))$this->pos[1]=CbmlA2Reviews::offset($this)?1:0;
   $counts=$this->rowCounts();if(empty($counts[$this->pos[0]]))$this->pos=array(0,0);else $this->pos[1]=min($this->pos[1],$counts[$this->pos[0]]-1);
   $this->viewOffset=is_array($state)&&count($state)>=4?max(0,min(4096,(int)$state[3])):$this->browseOffset($this->pos[0]);
  }
@@ -212,7 +212,7 @@ class CbmlA2Series extends CbmlA2 {
     $changes[]=array('id'=>$prefix.'_on_'.$i,'props'=>array('alpha'=>$active?255:0),'transition'=>'default');
     $changes[]=array('id'=>$prefix.'_off_'.$i,'props'=>array('alpha'=>$active?0:255),'transition'=>'default');
     $changes[]=array('id'=>$prefix.'_more_'.$i,'props'=>array('color'=>$active?self::ACCENT:'#FFE9ECF1'),'transition'=>'default');
-   }return a2_scroll($prefix.'_strip',$prefix.'_content',$this->stripOffset($x)-$this->stripOffset($old[1]),0,4870,474,$this->serialState(),$changes);
+   }return a2_scroll($prefix.'_strip',$prefix.'_content',$this->stripOffset($x)-$this->stripOffset($old[1]),0,max(1920,192+584*count($row===5?$this->reviews():$this->facts())),474,$this->serialState(),$changes);
   }
    if($row===$old[0]&&$row>=2&&$row<=4){
     $tops=$this->layout();$wide=$row===3;$slots=$wide?5:8;$prefix=$row===2?'season':($wide?'episode':'related');$step=$wide?352:219;$w=$wide?320:195;$h=$wide?180:292;
@@ -239,7 +239,7 @@ class CbmlA2Series extends CbmlA2 {
    if($row===2)return CbmlA2Window::open($this,'season',$x);
    if($row===3){$ep=cbml_get($this->episodes(),$x,array());return $ep?$this->nativeEpisode($ep['season'],$ep['number']):null;}
    if($row===4){$m=$this->card['similar'][$x];return cbml_input('selected',array('selected_item_id'=>'movie:'.$m[2]));}
-   if($row===5){$r=$this->reviews();return !empty($r[$x]['_next'])?CbmlA2Reviews::next($this):CbmlA2Window::open($this,'review',$x);}
+   if($row===5){$r=$this->reviews();return !empty($r[$x]['_prev'])?CbmlA2Reviews::previous($this):(!empty($r[$x]['_next'])?CbmlA2Reviews::next($this):CbmlA2Window::open($this,'review',$x));}
    if($row===6)return CbmlA2Window::open($this,'fact',$x);
   }
   if($key==='favorite')return CbmlNative::shell('movie_helper','fav',array('type'=>'movie','obj_id'=>$this->mid,'series'=>1));

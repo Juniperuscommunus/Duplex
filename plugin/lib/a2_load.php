@@ -76,6 +76,7 @@ class CbmlA2Load {
  static function run($base,$data,$api,$id,$mode,$job){
   if($mode==='editor'){CbmlA2EditorSources::run($data,$api->scope(),$id,$job);return;}
   if($mode==='reviews'){CbmlA2Reviews::run($data,$api->scope(),$id,$job);return;}
+  if($mode==='artwork'){CbmlA2Banner::artworkRun($data,$api->scope());return;}
   if($mode==='banner'){CbmlA2Banner::run($base,$data,$api);return;}
   if($mode==='images'){CbmlA2Prefetch::run($data,$api->scope(),$id,$job);return;}
   if($mode==='sheet'){CbmlA2Window::load($data,$api->scope(),$id,$job);return;}

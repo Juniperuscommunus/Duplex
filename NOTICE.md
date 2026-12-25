@@ -15,3 +15,5 @@
   <https://commons.wikimedia.org/wiki/File:Kinopoisk_colored_square_icon.svg>.
 * Файлы прошивки Dune не распространяются. Плагин взаимодействует с установленной
   прошивкой и сторонними API; права на их содержимое принадлежат правообладателям.
+
+* Для русских логотипов используется общая конфигурация чтения AIOMetadata, опубликованная в [Melange catalog.php](https://github.com/a1d4r/dune-hd-melange/blob/main/plugin/melange/catalog.php). Личные ключи не распространяются.

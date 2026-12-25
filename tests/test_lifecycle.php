@@ -9,7 +9,7 @@ function check($ok,$msg){if(!$ok)throw new Exception('FAIL: '.$msg);$GLOBALS['ch
 function writefixture($name,$text){$path=$GLOBALS['p']->firmware.'/'.$name;@mkdir(dirname($path),0700,true);file_put_contents($path,$text);}
 $source="<?php\nrequire_once 'lib/default_dune_plugin_fw.php';\nrequire_once 'dunelib/utils.php';\nrequire 'main_plugin.php';\nDefaultDunePluginFw::\$plugin_class_name = 'MainPlugin';\n";
 writefixture('main.php',$source);
-writefixture('main_plugin.php',"<?php\nclass MainPlugin extends DefaultDunePlugin {function __construct(){new MovieScreen();}function get_screen_by_url(){}function handle_user_input(){}}\n");
+writefixture('main_plugin.php',"<?php\nclass MainPlugin extends DefaultDunePlugin {function __construct(){new MovieScreen();new GenreRowsScreen();}function get_screen_by_url(){}function handle_user_input(){}}\n");
 writefixture('movies/movie_screen.php','<?php class MovieScreen {function get_normal_play_action(){}}');
 writefixture('movies/movie_list_screen.php','<?php class MovieListScreen {}');
 writefixture('movies/movie_helper.php','<?php class MovieHelper {}');
@@ -32,7 +32,7 @@ if(defined('DUPLEX_TEST_FAILPOINT')){
 }
 $state=DuplexPatcher::enable($p);check(DuplexEarly::allowed($base,$p->overlay,$plugin),'early guard accepts owned current pair');
 check(file_get_contents($p->firmware.'/main.php')===$source,'firmware source remains byte-identical');
-check(is_link($p->overlay.'/tv')&&readlink($p->overlay.'/tv')===$p->firmware.'/tv','TV forwarded to actual current firmware');
+check(is_link($p->overlay.'/tv')&&realpath($p->overlay.'/tv')===realpath($p->firmware.'/tv'),'TV forwarded to actual current firmware');
 check(strpos(file_get_contents($p->overlay.'/main.php'),'DUPLEX_EARLY_GUARD')<strpos(file_get_contents($p->overlay.'/main.php'),"require_once 'lib/"),'guard precedes modified module load');
 $old=file_get_contents($p->firmware.'/main_plugin.php');file_put_contents($p->firmware.'/main_plugin.php',$old."\n// firmware update\n");
 check(!DuplexEarly::allowed($base,$p->overlay,$plugin),'firmware update falls to current stock');
