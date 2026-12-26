@@ -7,3 +7,5 @@ require_once dirname(__FILE__).'/native_adapter.php';
 require_once dirname(__FILE__).'/preview.php';
 require_once dirname(__FILE__).'/a2.php';
 require_once dirname(__FILE__).'/a2_phone.php';
+require_once dirname(__FILE__).'/marks.php';
+require_once dirname(__FILE__).'/info.php';

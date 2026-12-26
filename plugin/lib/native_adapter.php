@@ -26,7 +26,7 @@ class DuplexNative {
             if($url)$e['url']=$url;
             if($seed){$seed['id']=$cid;$e['seed']=$seed;}
             if($meta)$e['meta']=$meta;
-            $i['items'][$cid]=$e;CbmlStore::write($dir.'/native-index.json',$i);
+            if($old!==$e){$i['items'][$cid]=$e;CbmlStore::write($dir.'/native-index.json',$i);}
             flock($lock,LOCK_UN);fclose($lock);return $cid;
         }catch(Exception $e){flock($lock,LOCK_UN);fclose($lock);throw $e;}
     }

@@ -1,6 +1,7 @@
 <?php
 /* Supplemental, on-demand Kinopoisk data. Dune/cbilling credentials never
    leave their own services. A missing key is a normal offline condition. */
+require_once dirname(__FILE__).'/tmdb.php';
 class CbmlA2Extra {
     const API = 'https://kinopoiskapiunofficial.tech';
     public static $transport = null;
@@ -17,11 +18,12 @@ class CbmlA2Extra {
         @exec($env.' '.escapeshellarg($php).' -q -f '.escapeshellarg(dirname(dirname(__FILE__)).'/bin/a2_warm.php').' < /dev/null > /dev/null 2>&1 &');
     }
     static function configPath($dir) { return dirname($dir).'/kinopoisk.json'; }
-    static function key($dir) {
+    static function storedKey($dir) {
         $c=CbmlStore::read(self::configPath($dir));
         $key=trim((string)cbml_get($c,'key',''));
         return preg_match('/^[A-Za-z0-9._-]{12,160}$/D',$key)?$key:'';
     }
+    static function key($dir){return DuplexSources::kinopoisk($dir)?self::storedKey($dir):'';}
     static function saveKey($dir,$key) {
         $key=trim((string)$key);
         if($key!==''&&!preg_match('/^[A-Za-z0-9._-]{12,160}$/D',$key))
@@ -56,6 +58,7 @@ class CbmlA2Extra {
         return $ok&&$status===200?json_decode($body,true):null;
     }
     static function cached($dir,$path,$online=true) {
+        if(!DuplexSources::kinopoisk($dir))return null;
         $file=$dir.'/kp-'.sha1($path).'.json';$old=CbmlStore::read($file);
         if(cbml_get($old,'until',0)>time()&&(!self::$background||cbml_get($old,'status')===null||cbml_get($old,'background_budget',0)>=15000))return cbml_get($old,'value');
         $key=self::key($dir);
@@ -67,6 +70,7 @@ class CbmlA2Extra {
         return $value;
     }
     static function prefetch($dir,$paths,$alive=null) {
+        if(!DuplexSources::kinopoisk($dir))return 0;
         $paths=array_values(array_unique(array_slice($paths,0,9)));$failures=0;
         if(self::$transport||!function_exists('curl_multi_init')){foreach($paths as $path){if($alive&&!call_user_func($alive))break;$value=self::cached($dir,$path,true);if(!is_array($value))$failures++;}return $failures;}
         $key=self::key($dir);if(!$key)return 0;
@@ -144,7 +148,8 @@ class CbmlA2Extra {
         return number_format((float)$amount,0,',',' ').($currency?' '.$currency:'');
     }
     static function details($dir,$card,$online=true) {
-        $id=self::filmId($card,$dir,$online);if(!$id)return array('facts'=>array(),'awards'=>array());
+        $tmdb=DuplexTmdb::facts($dir,$card);
+        $id=self::filmId($card,$dir,$online);if(!$id||!DuplexSources::kinopoisk($dir))return array('facts'=>$tmdb,'awards'=>array());
         $prefix='/api/v2.2/films/'.$id;
         $facts=$awards=array();
         $dates=self::cached($dir,$prefix.'/distributions',$online);
@@ -175,7 +180,7 @@ class CbmlA2Extra {
             if($nom)$line.=' — '.$nom;
             $awards[]=$line;if(count($awards)>=40)break;
         }
-        return array('facts'=>$facts,'awards'=>$awards);
+        return array('facts'=>$tmdb?$tmdb:$facts,'awards'=>$awards);
     }
     static function reviews($dir,$card,$online=false) {
         $id=self::filmId($card,$dir,$online);$key=self::key($dir);
@@ -192,7 +197,7 @@ class CbmlA2Extra {
             }
             return $out;
         }
-        return $key?array():self::demoReviews();
+        return array();
     }
     static function facts($dir,$card,$online=false){
         $id=self::filmId($card,$dir,$online);if(!$id||(!self::key($dir)&&!self::$transport))return array();

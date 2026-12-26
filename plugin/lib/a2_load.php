@@ -2,15 +2,16 @@
 require_once dirname(__FILE__).'/native_metadata.php';
 /* Fast first paint; network jobs run in separate PHP processes, never in key callbacks. */
 class CbmlA2Load {
- const VERSION=21;
+ const VERSION=100;
+ static function configuration($dir){return sha1(DuplexTmdb::key($dir).':'.(DuplexSources::kinopoisk($dir)?CbmlA2Extra::storedKey($dir):'off'));}
  static function status($a){return CbmlStore::read($a->path.'.load19');}
- static function pending($a){if(CbmlA2Reviews::pending($a))return true;$s=self::status($a);return is_array($s)&&in_array(cbml_get($s,'stage'),array('queued','native','primary','extras'),true)&&time()-cbml_get($s,'started',0)<100;}
+ static function pending($a){if(CbmlA2Reviews::pending($a))return true;$tm=CbmlStore::read($a->path.'.tmdb100');if(cbml_get($tm,'stage')==='loading'&&time()-cbml_get($tm,'at',0)<90)return true;$s=self::status($a);return is_array($s)&&in_array(cbml_get($s,'stage'),array('queued','native','primary','extras'),true)&&time()-cbml_get($s,'started',0)<100;}
  static function active($dir,$id,$job){$s=CbmlStore::read($dir.'/.active19');return cbml_get($s,'id')===(string)$id&&cbml_get($s,'job')===$job;}
  static function spawn($path,$mode,$job){
   $base=rtrim(getenv('FS_PREFIX'),'/');$php=$base.'/firmware_ext/php/php-cgi';if(!$base||!is_file($php))return false;
   $lib=$base.'/firmware_ext/php:'.$base.'/firmware/lib:'.$base.'/firmware_ext/lib:'.getenv('LD_LIBRARY_PATH');
   $env='FS_PREFIX='.escapeshellarg($base).' LD_LIBRARY_PATH='.escapeshellarg($lib).' CBML_A2_CARD='.escapeshellarg($path).' CBML_A2_MODE='.escapeshellarg($mode).' CBML_A2_JOB='.escapeshellarg($job);
-  @exec((in_array($mode,array('images','editor'),true)?'nice -n 10 env ':'').$env.' '.escapeshellarg($php).' -q -f '.escapeshellarg(dirname(dirname(__FILE__)).'/bin/a2_load.php').' < /dev/null > /dev/null 2>&1 &');return true;
+  @exec('nice -n 10 env '.$env.' '.escapeshellarg($php).' -q -f '.escapeshellarg(dirname(dirname(__FILE__)).'/bin/a2_load.php').' < /dev/null > /dev/null 2>&1 &');return true;
  }
  static function prefix($native){if(cbml_get($native,'handler_string_id')!=='composite')return array();$actions=cbml_get(cbml_get($native,'data',array()),'actions',array());array_pop($actions);return $actions;}
  static function chain($actions){$actions=array_values(array_filter($actions));if(!$actions)return null;if(count($actions)===1)return $actions[0];return a2_action('composite',array('actions'=>$actions));}
@@ -27,12 +28,13 @@ class CbmlA2Load {
   $native=array();$nativePath=$base.'/flashdata/custom_mdb/user_movie/'.$a->mid.'.json';
   if(!is_file($nativePath)){$minimal=$d;if($series&&!isset($minimal['seasons']))$minimal['seasons']=array();$native=self::prefix(CbmlNative::open($base,$scope,$minimal,$meta));}
   CbmlA2Prefetch::start($a);$s=self::status($a);
-  if(cbml_get($s,'version')===self::VERSION&&cbml_get($s,'until',0)>time()&&in_array(cbml_get($s,'stage'),array('done','error'),true))return self::chain(array_merge($native,array(cbml_open($url,$d['name']))));
+  if(cbml_get($s,'version')===self::VERSION&&cbml_get($s,'configuration')===self::configuration($a->data)&&cbml_get($s,'until',0)>time()&&in_array(cbml_get($s,'stage'),array('done','error'),true))return self::chain(array_merge($native,array(cbml_open($url,$d['name']))));
   $active=CbmlStore::read($a->data.'/.active19');$same=cbml_get($active,'id')===$id&&self::pending($a)&&cbml_get($active,'job')===cbml_get($s,'job');
   if(!$same){
    $job=substr(sha1(uniqid('',true).mt_rand()),0,20);CbmlStore::write($a->data.'/.active19',array('id'=>$id,'job'=>$job));
-   CbmlStore::write($a->path.'.load19',array('version'=>self::VERSION,'job'=>$job,'stage'=>'queued','started'=>time()));
+   CbmlStore::write($a->path.'.load19',array('version'=>self::VERSION,'configuration'=>self::configuration($a->data),'job'=>$job,'stage'=>'queued','started'=>time()));
    self::spawn($a->path,'kp',$job);self::spawn($a->path,'native',$job);
+   if(DuplexTmdb::key($a->data)){CbmlStore::write($a->path.'.tmdb100',array('stage'=>'loading','at'=>time()));self::spawn($a->path,'tmdb',$job);}
   }
   return self::chain(array_merge($native,array(cbml_open($url,$d['name']))));
  }
@@ -55,7 +57,7 @@ class CbmlA2Load {
   if($a->pid||$a->seenRevision===cbml_get($a->card,'_revision',''))return null;
   $a->seenRevision=cbml_get($a->card,'_revision','');
   if(!empty($a->card['is_series']))$a->viewOffset=$a->browseOffset($a->pos[0]);
-  return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>array(array('id'=>'page','children'=>$a->draw(),'transition'=>'none')),'sel_state'=>$a->serialState()));
+  return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>array(array('id'=>'header','children'=>$a->headerNodes(),'transition'=>'none'),array('id'=>'browse_content','children'=>$a->browseNodes(),'transition'=>'none')),'sel_state'=>$a->serialState()));
  }
  static function decorate($a,$refresh,$action){return self::chain(array_merge(self::takeNative($a),array($refresh,$action)));}
  static function tick($a){
@@ -71,7 +73,7 @@ class CbmlA2Load {
   if(!self::active($a->data,$a->cid,$job))return $a;
   if(CbmlMetadata::isSeries($d))$a->prepareSeries($d,$meta,$catalog,$metadata,$base,false,false);
   else $a->prepare($d,$meta,$catalog,cbml_open($a->url,$d['name']),false,false,false);
-  CbmlA2Editor::native($a);$a->card['_revision']=sha1(json_encode($a->card).microtime(true));CbmlStore::write($a->path,$a->card);return $a;
+  CbmlA2Editor::native($a);unset($a->card['_revision'],$a->card['_provisional']);$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($a->path,$a->card);return $a;
  }
  static function run($base,$data,$api,$id,$mode,$job){
   if($mode==='editor'){CbmlA2EditorSources::run($data,$api->scope(),$id,$job);return;}
@@ -79,6 +81,15 @@ class CbmlA2Load {
   if($mode==='artwork'){CbmlA2Banner::artworkRun($data,$api->scope());return;}
   if($mode==='banner'){CbmlA2Banner::run($base,$data,$api);return;}
   if($mode==='images'){CbmlA2Prefetch::run($data,$api->scope(),$id,$job);return;}
+  if($mode==='neighbors'){CbmlA2Banner::neighborsRun($base,$data,$api->scope());return;}
+  if($mode==='tmdb'){
+   $dir=$data.'/a2/'.$api->scope();$a=CbmlA2::restore($data,$api->scope(),'a2v19:'.$id);if(!self::active($dir,$id,$job))return;
+   DuplexTmdb::details($dir,$a->card,true);$entry=DuplexNative::entry($id);$d=cbml_get($entry,'seed',array());
+   if(!empty($a->card['is_series']))DuplexTmdb::seasons($dir,$a->card,$d,true);
+   CbmlStore::write($a->path.'.tmdb100',array('stage'=>'done','at'=>time()));
+   if(self::active($dir,$id,$job)&&$d)self::rebuild($base,$data,$api,$d,cbml_get($entry,'meta',array()),CbmlCatalog::snapshot($data,$api->scope()),new DuplexMetadata($base,$data),$job);
+   return;
+  }
   if($mode==='sheet'){CbmlA2Window::load($data,$api->scope(),$id,$job);return;}
   $dir=$data.'/a2/'.$api->scope();$path=$dir.'/'.$id.'.json';$lock=@fopen($path.'.worker-'.$mode.'19.lock','c');if(!$lock)return;$lockDeadline=microtime(true)+30;$held=false;do{$held=flock($lock,LOCK_EX|LOCK_NB);if($held)break;if(!self::active($dir,$id,$job)){fclose($lock);return;}usleep(150000);}while(microtime(true)<$lockDeadline);if(!$held){fclose($lock);return;}
   try{

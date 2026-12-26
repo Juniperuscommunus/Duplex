@@ -25,7 +25,8 @@ class CbmlA2Phone {
   $raw.=str_repeat($white,$quiet*$scale);
   return array("\x89PNG\r\n\x1a\n".self::pngChunk('IHDR',pack('NNCCCCC',$side,$side,8,0,0,0,0)).self::pngChunk('IDAT',gzcompress($raw,9)).self::pngChunk('IEND',''),$side);
  }
- static function start($data){
+ static function start($data,$provider='kinopoisk'){
+  if(!in_array($provider,array('kinopoisk','tmdb'),true))throw new Exception('PHONE_PROVIDER');
   $ip=self::ip();if($ip==='')throw new Exception('PHONE_NETWORK_UNAVAILABLE');
   $handle=@fopen('/dev/urandom','rb');$random=$handle?fread($handle,16):false;if($handle)fclose($handle);
   if(!is_string($random)||strlen($random)!==16)throw new Exception('PHONE_LINK_UNAVAILABLE');
@@ -33,10 +34,10 @@ class CbmlA2Phone {
   $host=$ip;if(is_string($port)&&ctype_digit($port)&&(int)$port>0&&(int)$port<=65535&&$port!=='80')$host.=':'.$port;
   $url='http://'.$host.'/cgi-bin/plugins/'.CbmlMenu::PLUGIN.'/kinopoisk?t='.$token;
   $path=self::path($data,$id);$qr=$data.'/a2/phone-'.$id.'.png';$png=self::qr($url);
-  $session=array('token'=>$token,'url'=>$url,'host'=>$host,'until'=>time()+900,'status'=>'pending','qr'=>$qr,'side'=>$png[1]);
+  $session=array('provider'=>$provider,'token'=>$token,'url'=>$url,'host'=>$host,'until'=>time()+900,'status'=>'pending','qr'=>$qr,'side'=>$png[1]);
   CbmlStore::write($path,$session);CbmlMenu::assertMutable($qr);
   if(@file_put_contents($qr,$png[0],LOCK_EX)!==strlen($png[0]))throw new Exception('PHONE_LINK_UNAVAILABLE');@chmod($qr,0644);
-  return cbml_open('kp_phone:'.$id,'Ключ Кинопоиска');
+  return cbml_open('kp_phone:'.$id,$provider==='tmdb'?'Ключ TMDb':'Ключ Кинопоиска');
  }
  static function authority($s){
   $s=strtolower(trim((string)$s));if(strpos($s,'http://')===0)$s=substr($s,7);
@@ -66,18 +67,19 @@ class CbmlA2Phone {
   /* Safari may send an opaque origin with a no-referrer form. The one-time nonce and Host remain mandatory. */
   if($origin!==''&&$origin!=='null'&&!self::same(self::authority($origin),self::authority('http://'.$s['host'])))return array(403,'Откройте страницу в Safari или Chrome и вставьте ключ ещё раз.');
   if($method!=='POST'||$length>4096)return array(400,'Не удалось принять ключ.');
-  $key=trim((string)cbml_get($post,'kp_key',''));
-  if(!preg_match('/^[A-Za-z0-9_-]{20,128}$/D',$key))return array(400,'Вставьте полный API-ключ Кинопоиска.');
-  $owner=self::ownership($path,dirname($path));$cfg=CbmlA2Extra::configPath($data.'/a2/settings');$cfgOwner=self::ownership($cfg,$path);
-  CbmlA2Extra::saveKey($data.'/a2/settings',$key);self::restoreOwner($cfg,$cfgOwner);
+  $provider=cbml_get($s,'provider','kinopoisk');
+  $key=trim((string)cbml_get($post,$provider==='tmdb'?'tmdb_key':'kp_key',''));
+  if($provider==='tmdb'?!DuplexTmdb::validKey($key):!preg_match('/^[A-Za-z0-9_-]{20,128}$/D',$key))return array(400,$provider==='tmdb'?'Вставьте API Key или Read Access Token TMDb целиком.':'Вставьте полный API-ключ Кинопоиска.');
+  $owner=self::ownership($path,dirname($path));$cfg=$provider==='tmdb'?DuplexTmdb::configPath($data.'/a2/settings'):CbmlA2Extra::configPath($data.'/a2/settings');$cfgOwner=self::ownership($cfg,$path);
+  if($provider==='tmdb')DuplexTmdb::saveKey($data.'/a2/settings',$key);else CbmlA2Extra::saveKey($data.'/a2/settings',$key);self::restoreOwner($cfg,$cfgOwner);
   $s['status']='saved';$s['until']=time();unset($s['token']);CbmlStore::write($path,$s);self::restoreOwner($path,$owner);
-  return array(200,'Ключ Кинопоиска сохранён. Можно вернуться к телевизору.');
+  return array(200,($provider==='tmdb'?'Ключ TMDb':'Ключ Кинопоиска').' сохранён. Можно вернуться к телевизору.');
  }
  static function view($data,$id){
   $s=CbmlStore::read(self::path($data,$id));if(!$s)throw new Exception('PHONE_LINK_INVALID');
   $nodes=array(CbmlA2Skin::dialogFrame(160,70,1600,940,CbmlA2Skin::dialog()));
   $label=function($text,$x,$y,$w,$h,$size,$color='#FFE9ECF1')use(&$nodes){$text=str_replace('\\n',"\n",$text);$nodes[]=a2_node('ttf_label',$x,$y,$w,$h,array('text'=>$text,'font_size'=>$size,'text_color'=>$color,'max_num_lines'=>3,'fit'=>'insert_ellipsis'));};
-  $label('Ключ Кинопоиска',224,120,1400,80,48);
+  $label(cbml_get($s,'provider')==='tmdb'?'Ключ TMDb':'Ключ Кинопоиска',224,120,1400,80,48);
   $label('Откройте камеру телефона\nи отсканируйте QR-код.',224,290,870,150,34);
   $label('Вставьте API-ключ в открывшуюся страницу.\nТелефон должен быть в той же сети, что и Дуня.',224,490,870,150,29);
   $label('Ссылка действует 15 минут.\nСам ключ в QR-код не включён.',224,670,870,90,25,'#FFB8C6D5');
@@ -90,7 +92,7 @@ class CbmlA2Phone {
  }
  static function tick($data,$id){
   $s=CbmlStore::read(self::path($data,$id));
-  if(cbml_get($s,'status')==='saved')return a2_action('close_and_run',array('post_action'=>cbml_message('Ключ Кинопоиска сохранён.')));
+  if(cbml_get($s,'status')==='saved')return a2_action('close_and_run',array('post_action'=>cbml_message('Ключ сохранён.')));
   if(!$s||cbml_get($s,'until',0)<time())return a2_action('close_and_run',array('post_action'=>cbml_message('Ссылка истекла. Откройте ввод ключа с телефона ещё раз.')));
   if(cbml_get($s,'until',0)<time()+300){$s['until']=time()+900;CbmlStore::write(self::path($data,$id),$s);}
   return a2_action('change_behaviour',array('actions'=>array('timer'=>cbml_input('kp_phone_tick',array('phone_id'=>$id))),'timer'=>array('delay_ms'=>1200)));

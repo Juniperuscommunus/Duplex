@@ -114,13 +114,37 @@ class DuplexPatcher {
             @unlink($p->data.'/transaction.json');self::unlock($lock);throw $e;
         }
     }
+    static function stockImages($value,$p,&$missing){
+        if(is_array($value)){foreach($value as$k=>$v)$value[$k]=self::stockImages($v,$p,$missing);return $value;}
+        if(is_string($value)&&preg_match('~^http://127\.0\.0\.1(?::[0-9]+)?/cgi-bin/plugins/duplex/image\?i=([a-f0-9]{40})$~D',$value,$m)){
+            $spec=DuplexStore::read($p->data.'/a2/images/'.$m[1].'.json',array());$url=duplex_get($spec,'url','');
+            if(is_string($url)&&$url!==''&&strpos($url,'/cgi-bin/plugins/duplex/image')===false)return $url;
+            $missing=true;
+        }return $value;
+    }
     static function invalidateMovieViews($p){
+        /* Restore original poster URLs in prepared EPFs before a USB shell or
+           an offline boot can reuse them. Keep unrelated native and TV data. */
+        $cache=$p->base.'/flashdata/plugins_epfs/shell_ext';
+        if(is_dir($cache)&&!is_link($cache))foreach(glob($cache.'/*.json')as$file){
+            if(is_link($file)||!preg_match('/^(movies|series)_.*\.json$/D',basename($file)))continue;
+            $raw=(string)@file_get_contents($file);
+            if(strpos(str_replace('\\/','/',$raw),'/cgi-bin/plugins/duplex/image')===false)continue;
+            $value=json_decode($raw,true);$missing=!is_array($value);$value=self::stockImages($value,$p,$missing);
+            if($missing){if(!@unlink($file))throw new Exception('Не удалось обновить сохранённые списки фильмов.');}
+            else {$uid=@fileowner($file);$gid=@filegroup($file);$mode=@fileperms($file);DuplexStore::write($file,$value);if($uid!==false)@chown($file,$uid);if($gid!==false)@chgrp($file,$gid);if($mode!==false)@chmod($file,$mode&0777);}
+        }
         $src=@file_get_contents($p->firmware.'/common/ui_dirty.php');if(!$src)return;
         if(!preg_match('~const\s+EPFS_DIRTY_PATH\s*=\s*"(/tmp/ui/dirty/[A-Za-z0-9_-]+)"~',$src,$path))return;
         $mask=0;foreach(array('MC_SINGLE','MC_SERIES','ALL_SINGLE','ALL_SERIES','OTHER_SINGLE','OTHER_SERIES')as$name){
             if(!preg_match('/const\s+FLAG_'.$name.'\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/',$src,$m))return;$mask|=intval($m[1],strpos($m[1],'0x')===0?16:10);
         }
         if(preg_match('/const\s+FLAG_TV\s*=\s*(0x[0-9a-fA-F]+|[0-9]+)/',$src,$m)&&($mask&intval($m[1],strpos($m[1],'0x')===0?16:10)))return;
+        /* Native cold boot consumes this persistent marker after /tmp is gone. */
+        if(preg_match('~const\s+MC_DIRTY_ON_BOOT_PATH\s*=\s*"(/flashdata/plugins_epfs/shell_ext/[A-Za-z0-9_-]+)"~',$src,$boot)){
+            $persistent=$p->base.$boot[1];if(!is_dir(dirname($persistent)))@mkdir(dirname($persistent),0755,true);
+            if(@file_put_contents($persistent,'')===false)throw new Exception('Не удалось пометить списки фильмов для восстановления.');
+        }
         $dest=$p->base.$path[1];if(!is_dir(dirname($dest)))@mkdir(dirname($dest),0755,true);$fp=@fopen($dest,'c+');if(!$fp)return;
         if(flock($fp,LOCK_EX)){$raw=trim(stream_get_contents($fp));if($raw===''||ctype_digit($raw)){$value=((int)$raw)|$mask;rewind($fp);ftruncate($fp,0);fwrite($fp,(string)$value);fflush($fp);}flock($fp,LOCK_UN);}fclose($fp);
     }

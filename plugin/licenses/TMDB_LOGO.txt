@@ -1,0 +1,12 @@
+TMDB logo: Travis Bell, 5 April 2020.
+Unmodified raster rendering, original aspect ratio and colors preserved.
+Source: https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg
+Original: https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg
+Logo license: Creative Commons Attribution-ShareAlike 4.0 International
+https://creativecommons.org/licenses/by-sa/4.0/
+The logo is not licensed under Duplex's MIT source-code license.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+TMDB API and content terms apply separately:
+https://www.themoviedb.org/api-terms-of-use
+The included application credential is provided for non-commercial use.

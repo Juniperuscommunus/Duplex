@@ -20,12 +20,15 @@ class DuplexShellPlugin extends MainPlugin {
     }
     private function movieView($url,$sel,&$cookies){
         $u=MediaURL::decode($url);OpHooks::fire_before_get_view($u);
-        CurrentMovieFiles::get_instance()->sync_with_media_url($u);
-        MainHelper::$stack->sync_current_folder($u,null);$movie=MainHelper::$stack->cur_movie;
+        /* Opening a card must not call MainStack::ensure_movie(), which makes
+           a synchronous full MDB request. The row already loaded its seed. */
+        $cache=DunemdbCache::get_instance();$movie=$cache->get_short_movie(HD::get($u,'movie_id',''));
         if(!$movie)throw new Exception('NATIVE_MISSING');
         list($d,$meta)=DuplexNative::record($movie,$url);$data=DuplexNative::data();
         CbmlA2Load::begin(rtrim(getenv('FS_PREFIX'),'/'),$data,new DuplexApi(),$d,$meta,DuplexNative::catalog());
         $a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$d['id'],array('parent_sel_state'=>$sel));
+        /* Keep the selected ribbon artwork when fuller native data arrives. */
+        $shown=CbmlStore::read($data.'/browse.json');$bg=cbml_get($shown,'bg','');if((string)cbml_get($shown,'cid')===(string)$d['id']&&is_string($bg)&&$bg!==''){$a->card['bg']=array_values(array_unique(array_merge(array($bg),cbml_get($a->card,'bg',array()))));$a->pref[0]=0;}
         DuplexNative::applyTechnical($a,$d);DuplexNative::enrich($a,$movie);CbmlStore::write($a->path,$a->card);return $a->view();
     }
     public function get_folder_view_v2($url,$sel,&$cookies){
@@ -35,7 +38,7 @@ class DuplexShellPlugin extends MainPlugin {
         if($this->ownURL($url))return $this->ownView($url,$sel);
         $u=MediaURL::decode($url);
         if(HD::get($u,'screen_id')==='movie'&&!HD::get($u,'duplex_stock',false)){
-            try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){hd_print('Duplex: native card fallback');}
+            try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){$code=preg_match('/^[A-Z_]+$/D',$e->getMessage())?$e->getMessage():'CARD_ERROR';DuplexStore::write(DuplexNative::data().'/last-card-error.json',array('code'=>$code,'file'=>basename($e->getFile()),'line'=>$e->getLine(),'at'=>time()));hd_print('Duplex: native card fallback '.$code);}
         }
         $v=parent::get_folder_view_v2($url,$sel,$cookies);
         return DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;
@@ -68,6 +71,7 @@ class DuplexShellPlugin extends MainPlugin {
             return self::nativeContext($a,$playURL);
         }
         if($id==='banner_return')return null;
+        if($id==='favorite_toggle'||$id==='favorite_done')return DuplexMarks::input($in);
         if($id==='selected'){
             if(!preg_match('/^movie:([0-9]{1,12})/D',cbml_get($in,'selected_item_id',''),$m))return null;
             $e=DuplexNative::entry($m[1]);return $e?cbml_open($e['url'],cbml_get(cbml_get($e,'seed',array()),'name','')):null;

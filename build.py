@@ -40,7 +40,7 @@ def verify(php):
     for p in PLUGIN.rglob('*'):
         if not p.is_file():
             continue
-        assert p.name not in {'kinopoisk.json', 'access.json', 'state.json', 'native-index.json'}
+        assert p.name not in {'kinopoisk.json', 'tmdb.json', 'sources.json', 'access.json', 'state.json', 'native-index.json'}
         if p.suffix in {'.php', '.json', '.xml', '.sh'}:
             text = p.read_text(encoding='utf-8-sig')
             # One published, shared read-only metadata configuration is public.

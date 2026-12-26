@@ -2,6 +2,29 @@
 require_once dirname(__FILE__).'/native_metadata.php';
 /* Detached enrichment shares the card cache with ribbons; UI never waits for it. */
 class CbmlA2Banner {
+ static function neighborsSchedule($data,$scope,$queue){
+  if(!$queue)return;$dir=$data.'/a2/'.$scope;$token=substr(sha1(json_encode($queue)),0,20);
+  CbmlStore::write($dir.'/.neighbors100',array('token'=>$token,'queue'=>$queue,'at'=>microtime(true)));
+  $s=CbmlStore::read($dir.'/.neighbors-running100');if(cbml_get($s,'until',0)>time())return;
+  CbmlStore::write($dir.'/.neighbors-running100',array('until'=>time()+65));CbmlA2Load::spawn($dir.'/'.$queue[0]['d']['id'].'.json','neighbors',$token);
+ }
+ static function neighborsRun($base,$data,$scope){
+  $dir=$data.'/a2/'.$scope;$lock=@fopen($dir.'/.neighbors100.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);return;}
+  $deadline=microtime(true)+45;$last='';
+  do{usleep(450000);$s=CbmlStore::read($dir.'/.neighbors100');if(!$s||$s['token']===$last||CbmlA2Prefetch::playing())break;if(microtime(true)-$s['at']<.35)continue;$last=$s['token'];
+   foreach($s['queue']as$item){$live=CbmlStore::read($dir.'/.neighbors100');if(cbml_get($live,'token')!==$last||microtime(true)>$deadline||CbmlA2Prefetch::playing())break;
+    $d=$item['d'];$path=$dir.'/'.$d['id'].'.json';$old=CbmlStore::read($path.'.neighbor100');if(cbml_get($old,'until',0)>time())continue;
+    $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);$meta=cbml_get($item,'meta',array());
+    $seed=array('name'=>$d['name'],'year'=>cbml_get($d,'year',0),'sources'=>cbml_get($meta,'sources',array()),'is_series'=>CbmlMetadata::isSeries($d));
+    if(DuplexTmdb::key($dir))DuplexTmdb::details($dir,$seed,true);
+    $art=CbmlA2Source::artwork($dir,array_merge($meta,array('type'=>CbmlMetadata::isSeries($d)?'series':'movie')),(int)cbml_get($d,'year',0),1800,true);$logo=cbml_get($art,'logo','');if($logo)CbmlA2Source::cachedLogo($dir,$logo,1800,true);
+    $a->buildCard($d,$meta,null,true,false);$a->card['is_series']=CbmlMetadata::isSeries($d);
+    if(!is_file($path)){unset($a->card['_revision']);$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($path,$a->card);}
+    CbmlStore::write($path.'.neighbor100',array('until'=>time()+600));
+   }
+  }while(microtime(true)<$deadline);
+  CbmlStore::write($dir.'/.neighbors-running100',array('until'=>0));flock($lock,LOCK_UN);fclose($lock);
+ }
  static function schedule($data,$scope,$d,$meta){
   $dir=$data.'/a2/'.$scope;$id=(string)$d['id'];$state=CbmlStore::read($dir.'/.banner21');
   $job=substr(sha1(json_encode(array($id,$d['name'],cbml_get($d,'year',0)))),0,20);
@@ -108,17 +131,24 @@ class CbmlA2Prefetch {
 }
 
 class CbmlA2Reviews {
+ static function provider($a){$r=DuplexTmdb::reviews($a->data,$a->card,1,false);return !empty($r['items'])?'tmdb':(DuplexSources::kinopoisk($a->data)?'kinopoisk':'');}
+ static function page($a,$page,$online=false){
+  if(self::provider($a)==='tmdb')return DuplexTmdb::reviews($a->data,$a->card,$page,$online);
+  if(!DuplexSources::kinopoisk($a->data))return null;$kid=CbmlA2Extra::filmId($a->card,$a->data,false);
+  return $kid?CbmlA2Extra::cached($a->data,self::path($kid,$page),$online):null;
+ }
  static function offset($a){$s=CbmlStore::read($a->path.'.reviews21');return max(0,(int)cbml_get($s,'offset',0));}
  static function path($kid,$page){return '/api/v2.2/films/'.$kid.'/reviews?page='.$page.'&order=USER_POSITIVE_RATING_DESC';}
  static function batch($a){
-  $kid=CbmlA2Extra::filmId($a->card,$a->data,false);if(!$kid)return CbmlA2Extra::reviews($a->data,$a->card,false);
+  if(self::provider($a)==='')return array();
   $all=array();$seen=array();$pages=1;$missing=0;
   for($page=1;$page<=min(1000,$pages);$page++){
-   $r=CbmlA2Extra::cached($a->data,self::path($kid,$page),false);
+   $r=self::page($a,$page,false);
    if(!is_array($r)||!isset($r['items'])){$missing=$page;break;}$pages=max(1,(int)cbml_get($r,'totalPages',1));
-   foreach($r['items'] as $item){$text=CbmlA2Extra::plain(cbml_get($item,'description',''));if(!$text)continue;
+   foreach($r['items'] as $item){$text=CbmlA2Extra::plain(cbml_get($item,'text',cbml_get($item,'description','')));if(!$text)continue;
+    if(isset($item['text'])){if(!isset($seen[$item['id']])){$seen[$item['id']]=true;$all[]=$item;}continue;}
     $rid=(string)cbml_get($item,'kinopoiskId',cbml_get($item,'reviewId',sha1(json_encode($item))));if(isset($seen[$rid]))continue;$seen[$rid]=true;
-    $all[]=array('id'=>$rid,'title'=>CbmlA2Extra::plain(cbml_get($item,'title','Рецензия')),'text'=>$text,'author'=>CbmlA2Extra::plain(cbml_get($item,'author','Зритель')),'type'=>cbml_get($item,'type','NEUTRAL'),'likes'=>(int)cbml_get($item,'positiveRating',0),'demo'=>false);
+    $all[]=array('id'=>$rid,'title'=>CbmlA2Extra::plain(cbml_get($item,'title','Рецензия')),'text'=>$text,'author'=>CbmlA2Extra::plain(cbml_get($item,'author','Зритель')),'type'=>cbml_get($item,'type','NEUTRAL'),'likes'=>(int)cbml_get($item,'positiveRating',0),'demo'=>false,'source'=>'Кинопоиск');
    }
    if(count($all)>self::offset($a)+7){$missing=$page<$pages?$page+1:0;break;}
   }
@@ -139,7 +169,7 @@ class CbmlA2Reviews {
  static function next($a){
   $rows=$a->reviews();$item=end($rows);if(empty($item['_next'])||self::pending($a))return null;
   $offset=$item['offset'];$kid=CbmlA2Extra::filmId($a->card,$a->data,false);
-  if(!$item['page']||CbmlA2Extra::cached($a->data,self::path($kid,$item['page']),false)){
+  if(!$item['page']||self::page($a,$item['page'],false)){
    CbmlStore::write($a->path.'.reviews21',array('offset'=>$offset));$a->reviewRows=null;$a->pos[1]=1;return $a->update(false);
   }
   if(self::failed($a,$offset)){$cachePath=$a->data.'/kp-'.sha1(self::path($kid,$item['page'])).'.json';$cache=CbmlStore::read($cachePath);if(is_array($cache)&&cbml_get($cache,'status')!==null){$cache['until']=0;CbmlStore::write($cachePath,$cache);}}
@@ -150,7 +180,7 @@ class CbmlA2Reviews {
  static function run($data,$scope,$id,$job){
   $a=CbmlA2::restore($data,$scope,'a2v19:'.$id);$path=$a->path.'.reviews-load21';$s=CbmlStore::read($path);if(cbml_get($s,'job')!==$job)return;
   $s['stage']='loading';CbmlStore::write($path,$s);CbmlA2Extra::$background=true;$kid=CbmlA2Extra::filmId($a->card,$a->data,false);
-  $r=$kid?CbmlA2Extra::cached($a->data,self::path($kid,$s['page']),true):null;
+  $r=self::page($a,$s['page'],true);
   $live=CbmlStore::read($path);if(cbml_get($live,'job')!==$job||cbml_get($live,'stage')!=='loading')return;
   if(is_array($r)&&isset($r['items'])){CbmlStore::write($a->path.'.reviews21',array('offset'=>$s['offset']));$s['stage']='done';}else $s['stage']='error';
   $s['finished']=time();CbmlStore::write($path,$s);$card=CbmlStore::read($a->path);$card['_revision']=sha1(json_encode(array($card,microtime(true))));CbmlStore::write($a->path,$card);

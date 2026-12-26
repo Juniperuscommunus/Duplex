@@ -72,6 +72,9 @@ class CbmlA2Source {
   return cbml_get($r,'code')==100?cbml_get($r,'result'):null;
  }
  static function artwork($dir,$meta,$year,$timeout=2300,$online=true){
+  $seed=array('sources'=>cbml_get($meta,'sources',array()),'is_series'=>cbml_get($meta,'type')==='series','year'=>$year);
+  $official=DuplexTmdb::details($dir,$seed,false);
+  if($official){$out=array();foreach(cbml_get(cbml_get($official,'images',array()),'logos',array())as$l)if(cbml_get($l,'iso_639_1')==='ru'){$out['logo']=DuplexTmdb::image($l['file_path'],'w500');break;}$bg=DuplexTmdb::image(cbml_get($official,'backdrop_path',''),'w1280');if($bg)$out['background']=$bg;if($out)return $out;}
   $type=cbml_get($meta,'type')==='series'?'series':'movie';$sources=cbml_get($meta,'sources',array());
   $imdb=cbml_get($sources,'IMDB','');$tmdb=cbml_get($sources,$type==='series'?'TheMovieDBTV':'TheMovieDB','');
   if(preg_match('/^(?:tt)?([0-9]{5,12})$/D',$imdb,$m))$key='tt'.$m[1];
@@ -101,6 +104,11 @@ class CbmlA2Source {
  static function person($id,$dir,$p,$catalog,$job=0){
   $path=$dir.'/'.($job===2?'writer-':($job?'director-':'actor-')).$id.'.json';$old=CbmlStore::read($path);
   if(cbml_get($old,'until',0)>time()&&cbml_get($old,'profile_version',0)===13)return $old;
+  if(is_file($dir.'/tmdb-credit-'.$id.'.json')){
+   $a=DuplexTmdb::person($dir,$id,true);
+   if($a){$a['profile_version']=13;$a['until']=time()+604800;CbmlStore::write($path,$a);return $a;}
+   if($old)return $old;
+  }
   $credit=CbmlStore::read($dir.'/kp-credit-'.$id.'.json');
   if(ctype_digit((string)cbml_get($credit,'kp_staff_id',''))){
    $a=self::profile(array(),array(),$p,$catalog,$job);$a['original']=cbml_get($credit,'nameEn','');$a['kp_staff_id']=$credit['kp_staff_id'];

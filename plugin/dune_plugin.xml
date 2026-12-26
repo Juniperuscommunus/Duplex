@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <dune_plugin>
   <type>php</type><name>duplex</name><caption>Дуплекс</caption>
-  <version>0.1.1</version><version_index>101</version_index><release_date>2026.12.25</release_date>
+  <version>1.0.0</version><version_index>10000</version_index><release_date>2026.12.26</release_date>
   <icon_url>plugin_file://icons/plugin.png</icon_url><debug>false</debug>
   <params><program>main.php</program></params>
   <check_update><schema>2</schema>

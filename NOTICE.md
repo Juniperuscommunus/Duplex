@@ -17,3 +17,7 @@
   прошивкой и сторонними API; права на их содержимое принадлежат правообладателям.
 
 * Для русских логотипов используется общая конфигурация чтения AIOMetadata, опубликованная в [Melange catalog.php](https://github.com/a1d4r/dune-hd-melange/blob/main/plugin/melange/catalog.php). Личные ключи не распространяются.
+
+* TMDb: This product uses the TMDB API but is not endorsed or certified by TMDB.
+  Общий ключ чтения приложения включён по прямому разрешению владельца для некоммерческого использования. Условия API TMDb действуют отдельно от MIT на код: <https://developer.themoviedb.org/docs/faq>.
+* `plugin/a2/tmdb.png`: утверждённый логотип TMDb, raster derivative of the blue_square_2 logo by Travis Bell; CC BY-SA 4.0, подробности и ссылки в `plugin/licenses/TMDB_LOGO.txt`. Лицензия MIT на код не заменяет лицензию этого изображения и права на товарный знак.

@@ -1,6 +1,6 @@
 <?php
 error_reporting(E_ALL);
-$plugin=$argv[1];$base=str_replace('\\','/',sys_get_temp_dir()).'/duplex-ui-'.getmypid();@mkdir($base,0700,true);putenv('FS_PREFIX='.$base);
+$plugin=$argv[1];$base=str_replace('\\','/',(getenv('DUPLEX_TEST_TMP') ? getenv('DUPLEX_TEST_TMP') : sys_get_temp_dir())).'/duplex-ui-'.getmypid();@mkdir($base,0700,true);putenv('FS_PREFIX='.$base);
 function check($yes,$name){if(!$yes)throw new Exception('FAIL: '.$name);$GLOBALS['checks']++;}
 $checks=0;
 abstract class DunePluginFw {public static $instance;abstract function call_plugin($json);}
@@ -11,10 +11,10 @@ CbmlA2Source::$metadataTransport=function($url,$ms){return null;};
 $fw=DunePluginFw::$instance;
 $initial=json_decode($fw->call_plugin(json_encode(array('op_type_code'=>'get_folder_view','input_data'=>array('media_url'=>'settings')))),true);
 check(!$initial['is_error']&&$initial['data']['view_kind']==='view_controls','settings entry opens');
-check($initial['data']['data']['defs'][5]['name']==='enable','first installation offers enable');
+$names=array();foreach($initial['data']['data']['defs']as$def)$names[]=cbml_get($def,'name','');check(in_array('enable',$names,true)&&in_array('phone_tmdb',$names,true),'first installation offers enable and TMDb phone entry');
 check(!is_dir($base.'/flashdata/plugins/shell_ext'),'opening settings does not install overlay');
 check($fw->input(array('control_id'=>'install'))===null&&!is_dir($base.'/flashdata/plugins/shell_ext'),'install remains off');
-$data=DuplexNative::data();DuplexStore::write($data.'/state.json',array('enabled'=>true,'integration'=>str_repeat('a',40)));
+$data=DuplexNative::data();DuplexSources::setKinopoisk($data.'/a2/settings',true);DuplexStore::write($data.'/state.json',array('enabled'=>true,'integration'=>str_repeat('a',40)));
 $movie=(object)array('id'=>str_repeat('1',24),'title'=>'Тестовый фильм','native_title'=>'Example','description'=>str_repeat('Текст биографии и описания. ',200),'series_type'=>false,'year'=>2020,'duration'=>120,'genre_str'=>'Драма','country'=>'Россия','poster_url'=>'https://example.invalid/poster.jpg','fanart_url'=>'https://example.invalid/bg.jpg','rate_imdb'=>8.1,'rate_kinopoisk'=>8.4,'kp_id'=>'123456','ext'=>(object)array('directors_str'=>'Режиссёр','actors_str'=>'Актёр'));
 $original=json_encode(array('screen_id'=>'movie','filter'=>'folder','folder_id'=>'media-label','path'=>'/storage/Film 4K.mkv','tags'=>'4K HDR','movie_id'=>$movie->id,'stack'=>'','flags'=>0,'s'=>-1,'e'=>-1));
 list($seed,$meta)=DuplexNative::record($movie,$original);$cid=$seed['id'];
@@ -83,7 +83,7 @@ class MovieHelper {static function get_movie_poster_url($m,$n){return $m->poster
 class MainHelper {public static $stack,$movie_helper,$movie_screen;}
 class TestStack {public $url;function sync_current_folder($u,$s){$this->url=$u;}}
 class CurrentMovieFiles {static function get_instance(){static $o;if(!$o)$o=new self();return $o;}function sync_with_media_url($u){}function get_episode_files($s,$e){return array('episode-file');}function get_local_movie_files_by_ass_type($type){return array('local-file');}}
-class WatchHistory {static function get_instance(){return new self();}function get_movie_episode_items($id){return array('history'=>$id);}}
+class WatchHistory {static function get_instance(){return new self();}function ensure_loaded(){}function movie_is_watched($id){$p=rtrim(getenv('FS_PREFIX'),'/').'/config/watch_history/watched_movies.txt';return is_file($p)&&strpos(file_get_contents($p),$id)!==false;}function get_movie_episode_items($id){return array('history'=>$id);}}
 class LiveChoices {function get_choose_play_type_action($mc,$mid,$s,$e,$n,$force,$continue,$filter,$sort,$handler,$wh){$GLOBALS['last_choice']=array($mid,$s,$e,$force,$wh);return array('handler_string_id'=>'show_dialog','data'=>array('supplier'=>$GLOBALS['provider'],'callback'=>array('handler_string_id'=>'plugin_handle_user_input','params'=>array('handler_id'=>'gcomps_movie','control_id'=>'play_action','sup_id'=>$GLOBALS['provider']))));}}
 class MainPlugin {
     function __construct(){}
@@ -133,7 +133,7 @@ check(in_array('dv-p7',CbmlA2::formats(array(),$t),true),'explicit DV profile us
 unset(DataModel::$files[0]->dv_profile);DataModel::$files[0]->tags='MKV,4K,dvhe.05.06,HEVC';$t=DuplexNative::technical($movie->id,json_encode(array('path'=>'first.mkv','folder_id'=>'disk')));
 check(cbml_get($t,'dv_profile')===5,'explicit codec descriptor supplies DV profile');
 class ReviewFixture {public $card,$path,$data,$reviewRows=null,$pos=array(3,0);function reviews(){return CbmlA2Reviews::batch($this);}function update($v){return $this->reviews();}}
-$rf=new ReviewFixture();$rf->data=$base.'/reviews';$rf->path=$rf->data.'/card.json';$rf->card=array('name'=>'Fixture','sources'=>array('Kinopoisk'=>'123456'));
+$rf=new ReviewFixture();$rf->data=$base.'/reviews';$rf->path=$rf->data.'/card.json';DuplexSources::setKinopoisk($rf->data,true);$rf->card=array('name'=>'Fixture','sources'=>array('Kinopoisk'=>'123456'));
 $items=array();for($n=1;$n<=20;$n++)$items[]=array('kinopoiskId'=>$n,'title'=>'Review '.$n,'description'=>'Body '.$n,'author'=>'Author');
 CbmlStore::write($rf->data.'/kp-'.sha1(CbmlA2Reviews::path('123456',1)).'.json',array('until'=>time()+3600,'value'=>array('totalPages'=>1,'items'=>$items)));
 $r=CbmlA2Reviews::batch($rf);check(count($r)===8&&empty($r[0]['_prev'])&&!empty($r[7]['_next']),'first page contains seven reviews and only next navigation');
@@ -155,8 +155,8 @@ $state=array('cid'=>$cid,'input'=>array('parent_media_url'=>$parent,'item_id'=>'
 CbmlStore::write($data.'/browse.json',$state);
 $context=array('browse_parent'=>$parent,'topmenu_root_id'=>'plugin:shell_ext:movies_all');
 $tick=DuplexBrowse::tick($duplex,'',$context);
-check($tick['handler_string_id']==='change_behaviour'&&$tick['data']['post_action']['handler_string_id']==='plugin_update_rows_info'&&!empty($tick['data']['post_action']['data']['clear_cache']),'late metadata re-requests the current info without rebuilding rows');
-check($tick['data']['actions']['key_enter']['handler_string_id']==='native-enter','browse tick preserves the native view action map');
+check($tick['handler_string_id']==='change_gcomps'&&$tick['data']['change_defs'][0]['id']==='duplex_live_title'&&strpos(json_encode($tick),'clear_cache')===false,'late metadata changes title/details only, without re-requesting the fanart');
+check($tick['data']['post_action']['data']['actions']['key_enter']['handler_string_id']==='native-enter','browse tick preserves the native view action map');
 $tick=DuplexBrowse::tick($duplex,'',$context);
 check(empty($tick['data']['post_action']),'unchanged metadata does not redraw');
 $context['selected_item_id']='icon:0:1:'.str_repeat('7',24);$s=CbmlStore::read($data.'/browse.json');$s['until']=microtime(true)-10;CbmlStore::write($data.'/browse.json',$s);
@@ -178,7 +178,7 @@ $artMeta=array('type'=>'series','id'=>'tt1234567','year'=>2020,'logoLang'=>'ru',
 $seriesArt=CbmlA2Source::artFields($artMeta,'tt1234567',2020,'series');check(!empty($seriesArt['logo']),'series artwork accepts matching source and year');
 check(CbmlA2Source::artFields($artMeta,'tt9999999',2020,'series')===array()&&CbmlA2Source::artFields($artMeta,'tt1234567',2025,'series')===array(),'artwork rejects another title or year');
 $dp=new DuplexPaths($base.'/dirty-fixture',$plugin);@mkdir($dp->firmware.'/common',0700,true);
-file_put_contents($dp->firmware.'/common/ui_dirty.php','<?php class FixtureDirty {const EPFS_DIRTY_PATH = "/tmp/ui/dirty/epfs"; const FLAG_MC_SINGLE=1; const FLAG_MC_SERIES=2; const FLAG_ALL_SINGLE=16; const FLAG_ALL_SERIES=32; const FLAG_OTHER_SINGLE=64; const FLAG_OTHER_SERIES=128; const FLAG_TV=1024;}');
+file_put_contents($dp->firmware.'/common/ui_dirty.php','<?php class FixtureDirty {const EPFS_DIRTY_PATH = "/tmp/ui/dirty/epfs"; const MC_DIRTY_ON_BOOT_PATH = "/flashdata/plugins_epfs/shell_ext/mc_boot_dirty"; const FLAG_MC_SINGLE=1; const FLAG_MC_SERIES=2; const FLAG_ALL_SINGLE=16; const FLAG_ALL_SERIES=32; const FLAG_OTHER_SINGLE=64; const FLAG_OTHER_SERIES=128; const FLAG_TV=1024;}');
 @mkdir($dp->base.'/tmp/ui/dirty',0700,true);file_put_contents($dp->base.'/tmp/ui/dirty/epfs','3072');
 DuplexPatcher::invalidateMovieViews($dp);$dirty=(int)file_get_contents($dp->base.'/tmp/ui/dirty/epfs');
 check($dirty===(3072|243),'rollback invalidates movie views while preserving existing TV and Home flags');

@@ -30,8 +30,15 @@ class DuplexBrowse {
         $cached=CbmlStore::read(DuplexNative::data().'/browse-actions-'.sha1($parent).'.json');if(is_array($cached))return $cached;
         $u=MediaURL::decode($parent);$cookies=$plugin->get_plugin_cookies();$screen=$plugin->get_screen_by_url($u);$actions=$screen->get_action_map($u,$cookies);if(class_exists('GlobalActionMap',false))GlobalActionMap::add_actions($actions);return $actions;
     }
+    static function groups($nodes){
+        $groups=array('title'=>array(),'details'=>array());foreach($nodes as$n){$y=cbml_get(cbml_get(cbml_get($n,'geom_def',array()),'align_def',array()),'y',0);$groups[$y<150?'title':'details'][]=$n;}return $groups;
+    }
+    static function groupPanel($nodes,$id){
+        $pane=a2_node('panel',0,0,1100,590,array('children'=>$nodes),'duplex_paint_'.substr(sha1(json_encode(array($id,$nodes))),0,16));$pane['options']=1;return $pane;
+    }
     static function headerPanel($nodes,$id){
-        $pane=a2_node('panel',0,0,1100,590,array('children'=>$nodes),'duplex_info_'.substr(sha1(json_encode(array($id,$nodes))),0,16));$pane['options']=1;
+        $children=array();foreach(self::groups($nodes)as$name=>$items)$children[]=a2_node('panel',0,0,1100,590,array('children'=>array(self::groupPanel($items,$id.':'.$name))),'duplex_live_'.$name);
+        $pane=a2_node('panel',0,0,1100,590,array('children'=>$children),'duplex_info_root');
         $pane['extra_variant_defs']=array(array('ref_id'=>'info_inf_dimmed','geom_def'=>null,'props'=>array('alpha'=>64)));return $pane;
     }
     static function info($action,$input,$plugin=null,$poll=true){
@@ -47,17 +54,17 @@ class DuplexBrowse {
         $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);
         if(!$a->card){$a->buildCard($d,$meta,null,true,false);$a->card['is_series']=CbmlMetadata::isSeries($d);CbmlStore::write($a->path,$a->card);}
         $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);DuplexNative::applyTechnical($a,$d);
-        if($poll)CbmlA2Banner::schedule($data,$scope,$d,$meta);
+        if($poll){CbmlA2Banner::schedule($data,$scope,$d,$meta);self::neighbors($mid,self::parentURL($input));}
         $nodes=$a->headerNodes();
         /* Native pane is at (96,25); use the exact same header geometry as the card. */
         foreach($nodes as&$node){$node['geom_def']['align_def']['x']-=96;$node['geom_def']['align_def']['y']-=25;}unset($node);
         $info=&$action['data']['info'];$info['info_defs']=array(self::headerPanel($nodes,$id));
-        $bg=cbml_get($a->card,'bg',array());$info['bg_url']=cbml_get($info,'bg_url',$bg?$bg[$a->pref[0]%count($bg)]:null);
+        $bg=cbml_get($a->card,'bg',array());$info['bg_url']=$bg?$bg[$a->pref[0]%count($bg)]:cbml_get($info,'bg_url');
         $prior=CbmlStore::read($data.'/browse.json');$info['folder_key']=cbml_get($input,'folder_key');$info['item_id']=$id;$info['nl_bg_url']=cbml_get($prior,'bg',$info['bg_url']);$info['mask_url']='plugin_file://%duplex%/a2/shade.png';$info['bg_poster_mode']=false;
         if($plugin&&self::parentURL($input)){
             $parent=self::parentURL($input);$actions=self::actions($plugin,$parent);
             $token=substr(sha1($id.$parent),0,20);$state=CbmlStore::read($data.'/browse.json');
-            if($poll){$state=array('token'=>$token,'cid'=>$d['id'],'input'=>$input,'original'=>$action,'header'=>sha1('duplex-prepaint2:'.json_encode($nodes)),'bg'=>$info['bg_url'],'until'=>microtime(true)+30);CbmlStore::write($data.'/browse.json',$state);}
+            if($poll){$hashes=array();foreach(self::groups($nodes)as$name=>$items)$hashes[$name]=sha1(json_encode($items));$state=array('token'=>$token,'cid'=>$d['id'],'input'=>$input,'original'=>$action,'groups'=>$hashes,'header'=>sha1('duplex-prepaint2:'.json_encode($nodes)),'bg'=>$info['bg_url'],'until'=>microtime(true)+30);CbmlStore::write($data.'/browse.json',$state);}
             $running=cbml_get($state,'until',0)>microtime(true);
             if($running)$actions['timer']=cbml_input('browse_tick',array('token'=>$token));
             $behaviour=a2_action('change_behaviour',array('actions'=>$actions,'timer'=>$running?array('delay_ms'=>850):null));
@@ -67,6 +74,7 @@ class DuplexBrowse {
         return $action;
     }
     static function watchView($view,$parent){
+        self::rememberRows($view,$parent);
         $view=self::covers($view);if(cbml_get($view,'view_kind')!=='view_rows'||!isset($view['data']['pane']))return $view;
         $path=DuplexNative::data().'/browse-actions-'.sha1($parent).'.json';$map=cbml_get($view['data'],'actions',array());if(CbmlStore::read($path)!==$map)CbmlStore::write($path,$map);
         $view['data']['actions']['timer']=cbml_input('browse_tick',array('browse_parent'=>$parent,'style_pending'=>true));
@@ -74,7 +82,7 @@ class DuplexBrowse {
     }
     static function decorate($action,$context){
         if(!$action||empty($context['style_pending']))return $action;
-        $d=array('change_defs'=>array(array('id'=>'rows__header_bg','props'=>array('alpha'=>0),'transition'=>'none')),'num_steps'=>1,'post_action'=>$action);if(isset($context['parent_sel_state']))$d['sel_state']=$context['parent_sel_state'];
+        $geom=a2_node('image',0,0,1920,1080,array());$d=array('change_defs'=>array(array('id'=>'rows__header_bg','props'=>array('alpha'=>0),'transition'=>'none'),array('id'=>'rows__fanart','geom_def'=>$geom['geom_def'],'props'=>array('keep_aspect_ratio'=>true,'upscale_enabled'=>true),'transition'=>'none'),array('id'=>'rows__fanart_mask','geom_def'=>$geom['geom_def'],'transition'=>'none')),'num_steps'=>1,'post_action'=>$action);if(isset($context['parent_sel_state']))$d['sel_state']=$context['parent_sel_state'];
         return a2_action('change_gcomps',$d);
     }
     static function tick($plugin,$token,$context=array()){
@@ -93,11 +101,23 @@ class DuplexBrowse {
         if(!$s||($token&&cbml_get($s,'token')!==$token)||self::parentURL($s['input'])!==$parent||cbml_get($s,'until',0)<microtime(true))return $behaviour;
         $cid=cbml_get($s,'cid');if(!$cid)return $behaviour;$a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$cid);if(!$a->card)return $behaviour;
         $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);$nodes=$a->headerNodes();foreach($nodes as&$node){$node['geom_def']['align_def']['x']-=96;$node['geom_def']['align_def']['y']-=25;}unset($node);
-        $hash=sha1('duplex-prepaint2:'.json_encode($nodes));if(cbml_get($s,'header')!==$hash){$s['header']=$hash;CbmlStore::write($data.'/browse.json',$s);
-            /* r25 ignores explicit info outside a rows_info response. Re-arm the
-               timer first, then ask for the currently selected panel again. */
-            $behaviour['data']['post_action']=a2_action('plugin_update_rows_info',array('clear_cache'=>true,'post_action'=>null));
-        }return $behaviour;
+        $changes=array();foreach(self::groups($nodes)as$name=>$items){$hash=sha1(json_encode($items));if(cbml_get(cbml_get($s,'groups',array()),$name)!==$hash){$s['groups'][$name]=$hash;$changes[]=array('id'=>'duplex_live_'.$name,'children'=>array(self::groupPanel($items,$selected.':'.$name)),'transition'=>'none');}}
+        if($changes){CbmlStore::write($data.'/browse.json',$s);return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>$changes,'post_action'=>$behaviour));}
+        return $behaviour;
+    }
+    static function rememberRows($value,$parent){
+        $ids=array();self::collectIds($value,$ids);if(!$ids)return;
+        $path=DuplexNative::data().'/browse-neighbors-'.sha1($parent).'.json';$old=CbmlStore::read($path);if(!is_array($old))$old=array();$all=array_values(array_unique(array_merge($old,array_keys($ids))));if($old!==$all)CbmlStore::write($path,$all);
+    }
+    static function collectIds($value,&$ids){
+        if(is_object($value))$value=DuplexNative::plain($value);if(!is_array($value))return;
+        if(isset($value['id'])&&is_string($value['id'])&&strpos($value['id'],'icon:')===0){list($type,$mid)=RowsScreenCommon::parse_item_id($value['id']);if($type==='movie'&&$mid)$ids[$mid]=true;}
+        foreach($value as$v)if(is_array($v)||is_object($v))self::collectIds($v,$ids);
+    }
+    static function neighbors($mid,$parent){
+        $rows=CbmlStore::read(DuplexNative::data().'/browse-neighbors-'.sha1($parent).'.json');if(!is_array($rows))return;$i=array_search($mid,$rows,true);if($i===false)return;
+        $queue=array();$cache=DunemdbCache::get_instance();foreach(array(1,-1,2,-2)as$step){$id=cbml_get($rows,$i+$step);$m=$id?$cache->get_short_movie($id):null;if(!$m)continue;list($d,$meta)=DuplexNative::record($m);$queue[]=array('d'=>$d,'meta'=>$meta);}
+        CbmlA2Banner::neighborsSchedule(DuplexNative::data(),DuplexNative::SCOPE,$queue);
     }
 
 }

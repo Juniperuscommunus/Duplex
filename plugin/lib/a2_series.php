@@ -15,7 +15,7 @@ class CbmlA2SeriesSource {
    $u=CbmlMetadata::url($v);if(!$u)continue;$parts=parse_url($u);
    if(strtolower($parts['host'])==='image.tmdb.org'){
     if(!preg_match('~^/t/p/(?:original|w[0-9]+)/([A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp))$~iD',cbml_get($parts,'path',''),$m))continue;
-    $u='https://image.tmdb.org/t/p/'.($portrait?'w342':'w780').'/'.$m[1];
+    $u='https://image.tmdb.org/t/p/'.($portrait?'w342':(preg_match('/\.png$/i',$m[1])?'w500':'w300')).'/'.$m[1];
    }return $u;
   }return '';
  }
@@ -49,7 +49,7 @@ class CbmlA2SeriesSource {
  }
  static function merge($provider,$native,$kp){
   $ns=self::byNumber(cbml_get($native,'seasons',array()));$agg=self::byNumber(cbml_get($native,'seasonsAggregated',array()));$ks=self::byNumber(cbml_get($kp,'items',array()));$out=array();
-  $seasons=self::byNumber(cbml_get($provider,'seasons',array()));ksort($seasons,SORT_NUMERIC);
+  $seasons=self::byNumber(cbml_get($provider,'seasons',array()));ksort($seasons,SORT_NUMERIC);if(isset($seasons[0])){$special=$seasons[0];unset($seasons[0]);$seasons[0]=$special;}
   foreach($seasons as $number=>$p){
    $n=cbml_get($ns,$number,array());$a=cbml_get($agg,$number,array());$k=cbml_get($ks,$number,array());
    $s=array('number'=>$number,'title'=>self::first(array(cbml_get($n,'title'),cbml_get($p,'name'),'Сезон '.$number)),
@@ -64,7 +64,8 @@ class CbmlA2SeriesSource {
      'image'=>self::image(array(cbml_get($dn,'imgThumbnail'),cbml_get($dn,'imgBackdrops'),cbml_get($dk,'previewUrl'),cbml_get($dk,'posterUrlPreview'),cbml_get($dk,'imageUrl'),cbml_get($dk,'posterUrl'),cbml_get($ep,'poster'))),
      'premiered'=>self::first(array(cbml_get($dn,'premiered'),cbml_get($dk,'releaseDate'))));
    }
-   if(preg_match('/^(?:Season|Сезон)\s*\d+$/iu',$s['title']))$s['title']='Сезон '.$number;
+   if($number===0)$s['title']='Спецвыпуски';
+   elseif(preg_match('/^(?:Season|Сезон)\s*\d+$/iu',$s['title']))$s['title']='Сезон '.$number;
    if($s['episodes'])$out[]=$s;
   }return $out;
  }
@@ -93,6 +94,8 @@ class CbmlA2Series extends CbmlA2 {
   foreach($credits['maps'] as $pid=>$profile)CbmlStore::write($this->data.'/kp-credit-'.$pid.'.json',$profile);
   $d['description']=CbmlA2SeriesSource::first(array(cbml_get($d,'description'),CbmlA2SeriesSource::local(cbml_get($raw,'description'),'ru'),cbml_get($record,'description'),cbml_get($raw,'description')));
   if(empty($d['poster']))$d['poster']=CbmlA2SeriesSource::image(array(cbml_get($raw,'imgPoster'),cbml_get($record,'posterUrl')),true);
+  $official=DuplexTmdb::seasons($this->data,$seed,$d,false);
+  if(!empty($official['seasons'])){$known=CbmlA2SeriesSource::byNumber(cbml_get($raw,'seasons',array()));foreach($official['seasons']as$s)$known[$s['number']]=array_merge(cbml_get($known,$s['number'],array()),$s);$raw['seasons']=array_values($known);}
   $seasons=CbmlA2SeriesSource::merge($d,$raw,$kp);
   if($base===null)$base=rtrim(getenv('FS_PREFIX'),'/');$native=$online?CbmlNative::open($base,substr(basename($this->data),0,12),$d,$nativeMeta):cbml_open($this->url,$d['name']);
   $result=parent::prepare($d,$meta,$catalog,$native,true,$online,$store);
@@ -132,7 +135,7 @@ class CbmlA2Series extends CbmlA2 {
  function browseOffset($row){if($row<=1)return 0;$t=$this->layout();return max(0,cbml_get($t,$row,0)-15);}
  function browseHint(){
   if($this->person)return parent::browseHint();$counts=$this->rowCounts();$r=$this->pos[0];if($r<1)return '';
-  for($next=$r+1;$next<7;$next++)if($counts[$next]){if($next===3)return 'Эпизоды · ВНИЗ';if($next===5)return 'Отзывы с Кинопоиска · ВНИЗ';if($next===6)return 'Интересная информация · ВНИЗ';return '';}
+  for($next=$r+1;$next<7;$next++)if($counts[$next]){if($next===3)return 'Эпизоды · ВНИЗ';if($next===5)return 'Отзывы · '.$this->reviewSource().' · ВНИЗ';if($next===6)return 'Интересная информация · ВНИЗ';return '';}
   return '';
  }
   function placeholder($item,$wide,$left,$top,$w,$h,$id){
@@ -148,7 +151,7 @@ class CbmlA2Series extends CbmlA2 {
     $label['options']=0x3000; // Native TTF_LAYOUT_FIX | TTF_COMPACT_HEIGHT, as label_v2.
     $this->nodes[]=$label;
    }
-   $this->txt($wide?'ЭПИЗОД':'СЕЗОН',0,$wide?126:210,$w,32,$wide?16:21,'#FFAFBDD0',1,'center');
+   $this->txt($wide?'ЭПИЗОД':((int)cbml_get($item,'number',1)===0?'СПЕЦВЫПУСКИ':'СЕЗОН'),0,$wide?126:210,$w,32,$wide?16:21,'#FFAFBDD0',1,'center');
    $kids=array_merge($kids,$this->nodes);$this->nodes=$saved;return a2_node('panel',$left,$top,$w,$h,array('children'=>$kids),$id);
   }
   function coverStrip($items,$row,$top,$prefix,$wide=false){
@@ -172,7 +175,7 @@ class CbmlA2Series extends CbmlA2 {
   $kids=$this->nodes;$this->nodes=$saved;return $kids;
  }
  function episodeHeading(){
-  $season=$this->seasonData();$episodes=$this->episodes();$count=count($episodes);$label='Сезон '.cbml_get($season,'number',1);
+  $season=$this->seasonData();$episodes=$this->episodes();$count=count($episodes);$label=(int)cbml_get($season,'number',1)===0?'Спецвыпуски':'Сезон '.cbml_get($season,'number',1);
   if(!$count)return $label;$first=$episodes[0]['number'];$last=$episodes[$count-1]['number'];
   return $label.' · '.($count===1?'Серия '.$first:'Серии '.$first.'-'.$last);
  }
@@ -181,7 +184,7 @@ class CbmlA2Series extends CbmlA2 {
   if($section===2){$this->txt('Сезоны',96,$y,1500,54,36,'#FFE9ECF1');$this->coverStrip($this->seasons(),2,$y+77,'season');$this->nodes[]=a2_node('panel',0,0,1920,4096,array('children'=>$this->seasonInfoNodes($y)),'season_info');}
   if($section===3){$season=$this->seasonData();$this->txt($this->episodeHeading(),96,$y,1728,54,36,'#FFE9ECF1');$this->coverStrip($this->episodes(),3,$y+77,'episode',true);$this->nodes[]=a2_node('panel',0,0,1920,4096,array('children'=>$this->episodeInfoNodes($y)),'episode_info');}
   if($section===4){$items=array();foreach($this->card['similar'] as $m)$items[]=array('title'=>$m[0],'poster'=>$m[1]);$this->txt('Похожие',96,$y,1500,54,36,'#FFE9ECF1');$this->coverStrip($items,4,$y+77,'related');}
-  if($section===5){$r=$this->reviews();$this->txt('Отзывы',96,$y,1500,54,36,'#FFE9ECF1');$this->txt(cbml_get($r[0],'demo',false)?'ТЕСТОВЫЕ ТЕКСТЫ · предпросмотр оформления':'Популярные отзывы · Кинопоиск',96,$y+55,1728,38,23,'#FFB8C0CC');$this->articleStrip($r,5,$y+115,'reviews');}
+  if($section===5){$r=$this->reviews();$this->txt('Отзывы',96,$y,1500,54,36,'#FFE9ECF1');$this->txt(cbml_get($r[0],'demo',false)?'ТЕСТОВЫЕ ТЕКСТЫ · предпросмотр оформления':'Отзывы · '.$this->reviewSource(),96,$y+55,1728,38,23,'#FFB8C0CC');$this->articleStrip($r,5,$y+115,'reviews');}
   if($section===6){$this->txt('Интересная информация',96,$y,1600,54,36,'#FFE9ECF1');$this->txt('А знаете ли вы, что… · Кинопоиск',96,$y+55,1728,38,23,'#FFB8C0CC');$this->articleStrip($this->facts(),6,$y+115,'facts');}
   $kids=$this->nodes;$this->nodes=$saved;return $kids;
  }
@@ -242,7 +245,7 @@ class CbmlA2Series extends CbmlA2 {
    if($row===5){$r=$this->reviews();return !empty($r[$x]['_prev'])?CbmlA2Reviews::previous($this):(!empty($r[$x]['_next'])?CbmlA2Reviews::next($this):CbmlA2Window::open($this,'review',$x));}
    if($row===6)return CbmlA2Window::open($this,'fact',$x);
   }
-  if($key==='favorite')return CbmlNative::shell('movie_helper','fav',array('type'=>'movie','obj_id'=>$this->mid,'series'=>1));
+  if($key==='favorite')return cbml_input('favorite_toggle',array('card'=>$this->url,'parent_sel_state'=>$this->serialState()));
   return $this->stateAction(parent::input($key,$catalog));
  }
 }
