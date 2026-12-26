@@ -13,22 +13,40 @@ class DuplexNative {
     static function data(){return rtrim((string)getenv('FS_PREFIX'),'/').'/flashdata/plugins_data/duplex';}
     static function plain($v){return json_decode(json_encode($v),true);}
     static function get($v,$key,$default=null){return is_object($v)?(isset($v->$key)?$v->$key:$default):cbml_get($v,$key,$default);}
-    static function index(){return CbmlStore::read(self::data().'/native-index.json');}
+    private static $indexValue=null,$indexStamp=null,$batchLock=null,$batchIndex=null,$batchChanged=false;
+    static function indexStamp(){
+        $p=self::data().'/native-index.json';clearstatcache(true,$p);$s=@stat($p);
+        /* PHP on Windows reports inode zero: reread there rather than reuse an unverifiable file identity. */
+        if($s&&!$s['ino'])return null;
+        return $p.':'.($s?implode(':',array($s['ino'],$s['size'],$s['mtime'],$s['ctime'])):'missing');
+    }
+    static function index(){
+        if(self::$batchLock)return self::$batchIndex;
+        $stamp=self::indexStamp();if($stamp===null||self::$indexStamp!==$stamp){self::$indexValue=CbmlStore::read(self::data().'/native-index.json');self::$indexStamp=$stamp;}
+        return self::$indexValue;
+    }
+    static function beginIndexBatch(){
+        $dir=self::data();if(!is_dir($dir))@mkdir($dir,0700,true);
+        $lock=fopen($dir.'/native-index.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('INDEX_LOCK');
+        self::$batchIndex=self::index();if(!self::$batchIndex)self::$batchIndex=array('items'=>array(),'ids'=>array());self::$batchChanged=false;self::$batchLock=$lock;
+    }
+    static function endIndexBatch($commit=true){
+        $lock=self::$batchLock;if(!$lock)return;
+        try{if($commit&&self::$batchChanged)CbmlStore::write(self::data().'/native-index.json',self::$batchIndex);self::$indexValue=self::$batchIndex;self::$indexStamp=$commit?self::indexStamp():null;self::$batchLock=null;self::$batchIndex=null;flock($lock,LOCK_UN);fclose($lock);}
+        catch(Exception $e){self::$batchLock=null;self::$batchIndex=null;self::$indexStamp=null;flock($lock,LOCK_UN);fclose($lock);throw $e;}
+    }
     static function entry($cid){$i=self::index();return cbml_get(cbml_get($i,'items',array()),(string)$cid);}
     static function remember($mid,$url,$seed=null,$meta=null){
         if(!is_string($mid)||!preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$mid))throw new Exception('NATIVE_ID');
-        $dir=self::data();if(!is_dir($dir))@mkdir($dir,0700,true);
-        $lock=fopen($dir.'/native-index.lock','c');if(!$lock||!flock($lock,LOCK_EX))throw new Exception('INDEX_LOCK');
+        $cached=self::index();$known=cbml_get(cbml_get($cached,'ids',array()),$mid);$prior=cbml_get(cbml_get($cached,'items',array()),$known,array());
+        if($known){if($seed)$seed['id']=$known;if((!$url||cbml_get($prior,'url')===$url)&&(!$seed||cbml_get($prior,'seed')===$seed)&&(!$meta||cbml_get($prior,'meta')===$meta))return $known;}
+        $own=!self::$batchLock;if($own)self::beginIndexBatch();
         try{
-            $i=self::index();if(!$i)$i=array('items'=>array(),'ids'=>array());
-            $cid=cbml_get($i['ids'],$mid);if(!$cid){$n=hexdec(substr(sha1($mid),0,7))+1;while(isset($i['items'][(string)$n])&&$i['items'][(string)$n]['mid']!==$mid)$n++;$cid=(string)$n;$i['ids'][$mid]=$cid;}
-            $old=cbml_get($i['items'],$cid,array());$e=$old;$e['mid']=$mid;
-            if($url)$e['url']=$url;
-            if($seed){$seed['id']=$cid;$e['seed']=$seed;}
-            if($meta)$e['meta']=$meta;
-            if($old!==$e){$i['items'][$cid]=$e;CbmlStore::write($dir.'/native-index.json',$i);}
-            flock($lock,LOCK_UN);fclose($lock);return $cid;
-        }catch(Exception $e){flock($lock,LOCK_UN);fclose($lock);throw $e;}
+            $i=&self::$batchIndex;$cid=cbml_get($i['ids'],$mid);if(!$cid){$n=hexdec(substr(sha1($mid),0,7))+1;while(isset($i['items'][(string)$n])&&$i['items'][(string)$n]['mid']!==$mid)$n++;$cid=(string)$n;$i['ids'][$mid]=$cid;}
+            $old=cbml_get($i['items'],$cid,array());$e=$old;$e['mid']=$mid;if($url)$e['url']=$url;if($seed){$seed['id']=$cid;$e['seed']=$seed;}if($meta)$e['meta']=$meta;
+            if($old!==$e){$i['items'][$cid]=$e;self::$batchChanged=true;}
+            if($own)self::endIndexBatch();return $cid;
+        }catch(Exception $e){if($own)self::endIndexBatch(false);throw $e;}
     }
     static function movieURL($mid){return json_encode(array('screen_id'=>'movie','filter'=>'mdb','genre_id'=>'__all_genres__','stack'=>'','movie_id'=>$mid,'flags'=>0,'s'=>-1,'e'=>-1,'play_filter'=>null,'continue_action'=>null));}
     static function technical($mid,$url=null){
@@ -85,9 +103,9 @@ class DuplexNative {
     }
     static function enrich($a,$movie){
         $cache=DunemdbCache::get_instance();$out=array();$conn=self::get($movie,'conn');
-        foreach(array_slice((array)self::get($conn,'similar_movie_ids',array()),0,10)as$mid){
+        self::beginIndexBatch();try{foreach(array_slice((array)self::get($conn,'similar_movie_ids',array()),0,10)as$mid){
             $m=self::get($cache->movie_by_id,$mid);if(!$m)continue;list($d,$meta)=self::record($m);$out[]=array($d['name'],$d['poster'],$d['id']);
-        }if($out)$a->card['similar']=$out;
+        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}if($out)$a->card['similar']=$out;
     }
     static function url($cid){$e=self::entry($cid);if(!$e||empty($e['url']))throw new Exception('NATIVE_MISSING');return $e['url'];}
     static function play($a,$season=-1,$episode=-1){return cbml_input('native_play',array('movie_id'=>$a->cid,'season'=>(int)$season,'episode'=>(int)$episode));}

@@ -74,7 +74,7 @@ $qr=CbmlA2Phone::qr('http://192.0.2.1/one-time');check(substr($qr[0],0,8)==="\x8
 
 /* Parent results are sentinel native structures; non-movie operations must be identical. */
 if(getenv('DUPLEX_TEST_FIRMWARE_ROOT'))require getenv('DUPLEX_TEST_FIRMWARE_ROOT').'/lib/media_url.php';
-else {class MediaURL {private $map;static function decode($s){$o=new self();$o->map=json_decode($s);return $o;}static function encode($u){return json_encode($u);}function __get($key){return isset($this->map->$key)?$this->map->$key:null;}function __isset($key){return isset($this->map->$key);}}}
+else {class MediaURL {private $map;static function decode($s){$o=new self();$o->map=json_decode($s);return $o;}static function encode($u){return json_encode($u);}function to_array(){return (array)$this->map;}function __get($key){return isset($this->map->$key)?$this->map->$key:null;}function __isset($key){return isset($this->map->$key);}}}
 class HD {static function get($v,$k,$d=null){return DuplexNative::get($v,$k,$d);}}
 function hd_print($s){}
 class MovieListScreen {function get_action_map($u,&$cookies){return array('key_enter'=>array('handler_string_id'=>'screen-enter'));}}
@@ -182,6 +182,46 @@ file_put_contents($dp->firmware.'/common/ui_dirty.php','<?php class FixtureDirty
 @mkdir($dp->base.'/tmp/ui/dirty',0700,true);file_put_contents($dp->base.'/tmp/ui/dirty/epfs','3072');
 DuplexPatcher::invalidateMovieViews($dp);$dirty=(int)file_get_contents($dp->base.'/tmp/ui/dirty/epfs');
 check($dirty===(3072|243),'rollback invalidates movie views while preserving existing TV and Home flags');
+
+
+/* v1.0.1: full composition rectangle, reversible prepared views and fast Enter. */
+$originalRect=array('x'=>640,'y'=>0,'w'=>1280,'h'=>720);
+$prepared=array('view_kind'=>'view_rows','data'=>array('pane'=>array('vod_r'=>$originalRect)));
+$wide=DuplexBrowse::watchView($prepared,json_encode(array('screen_id'=>'movies')));
+check($wide['data']['pane']['vod_r']===array('x'=>0,'y'=>0,'w'=>1920,'h'=>1080),'native compositor receives full-screen fanart rectangle');
+check($wide['data']['_duplex_original_vod_r']===$originalRect,'live view remembers its stock composition rectangle');
+$epfs=$dp->base.'/flashdata/plugins_epfs/shell_ext';@mkdir($epfs,0700,true);
+foreach(array('movies_all.json','series_all.json','tv_all.json')as$n)DuplexStore::write($epfs.'/'.$n,$prepared);
+$tvBytes=file_get_contents($epfs.'/tv_all.json');
+DuplexPatcher::prepareMovieGeometry($dp,true);DuplexPatcher::prepareMovieGeometry($dp,true);
+foreach(array('movies_all.json','series_all.json')as$n){$v=DuplexStore::read($epfs.'/'.$n);check($v['data']['pane']['vod_r']===$wide['data']['pane']['vod_r']&&$v['data']['_duplex_original_vod_r']===$originalRect,'prepared geometry changes before first restart: '.$n);}
+DuplexPatcher::prepareMovieGeometry($dp,false);
+check(DuplexStore::read($epfs.'/movies_all.json')===$prepared&&DuplexStore::read($epfs.'/series_all.json')===$prepared,'disable restores both original rectangles without leftover markers');
+check(file_get_contents($epfs.'/tv_all.json')===$tvBytes,'TV geometry stays byte-for-byte unchanged');
+$idxPath=$data.'/native-index.json';$idxBefore=DuplexNative::index();
+DuplexNative::beginIndexBatch();$extraMovie=clone $movie;$extraMovie->id=str_repeat('8',24);list($extraSeed)=DuplexNative::record($extraMovie);
+check(DuplexNative::entry($extraSeed['id'])!==null,'uncommitted batch exposes its mapping to same request');
+check(json_decode(file_get_contents($idxPath),true)===$idxBefore,'batch does not rewrite index for each related movie');
+DuplexNative::endIndexBatch();$checkIdx=DuplexNative::index();check(isset($checkIdx['ids'][$extraMovie->id]),'batch commit persists new native mapping');
+$idx=DuplexNative::index();$idx['external_fixture']='one';CbmlStore::write($idxPath,$idx);$checkIdx=DuplexNative::index();check($checkIdx['external_fixture']==='one','index notices another writer');
+$idx['external_fixture']='two';CbmlStore::write($idxPath,$idx);$checkIdx=DuplexNative::index();check($checkIdx['external_fixture']==='two','same-length atomic replacement invalidates index cache');
+DuplexNative::beginIndexBatch();$cancelled=clone $movie;$cancelled->id=str_repeat('9',24);DuplexNative::record($cancelled);DuplexNative::endIndexBatch(false);
+$checkIdx=DuplexNative::index();check(!isset($checkIdx['ids'][$cancelled->id]),'aborted batch releases lock without publishing partial mapping');
+class DunemdbCache {static function get_instance(){return new self();}function get_short_movie($id){return $id===$GLOBALS['movie']->id?$GLOBALS['movie']:null;}}
+class RowsScreenCommon {static function get_item_media_url($in){return MediaURL::decode($GLOBALS['original']);}}
+$fast=(object)array('handler_id'=>'movies','control_id'=>'enter','parent_media_url'=>json_encode(array('screen_id'=>'movies','filter'=>'all')),'selected_media_url'=>$original);
+$result=$duplex->handle_user_input($fast,$cookies);
+check(isset($result['data']['media_url'])&&json_decode($result['data']['media_url'],true)===json_decode($original,true),'fast grid Enter preserves complete native context and avoids encoding private MediaURL fields');
+unset($fast->selected_media_url);$result=$duplex->handle_user_input($fast,$cookies);check(json_decode($result['data']['media_url'],true)===json_decode($original,true),'fast row Enter resolves selected native movie');
+$fast->selected_row_id='movies:'.json_encode(array('screen_id'=>'movies','filter'=>'continue'));$result=$duplex->handle_user_input($fast,$cookies);check(isset($result['native']),'Continue keeps its native behavior');
+unset($fast->selected_row_id);$fast->control_id='play';$result=$duplex->handle_user_input($fast,$cookies);check(isset($result['native']),'Play keeps native playback behavior');
+class Favorites {public static $fav_movies=array();static function ensure_loaded(){}static function movie_is_favorite($id){return isset(self::$fav_movies[$id]);}static function person_is_favorite($id){return false;}static function add_movie($m,$noPoster){self::$fav_movies[$m->id]=$m;}}
+class ActionFactory {static function update_special_favorite_folder($n,$delete,$post){return array('handler_string_id'=>'update_special_favorite_folder','data'=>array('name'=>$n,'delete'=>$delete,'post_action'=>$post));}}
+$mark=(object)array('handler_id'=>'duplex','control_id'=>'a2_enter','card'=>'a2v19:'.$cid,'parent_sel_state'=>'[0,2,0,0,"",0]');
+$result=$duplex->handle_user_input($mark,$cookies);check(Favorites::movie_is_favorite($movie->id),'actual Enter dispatch writes native favorite immediately');
+check($result['handler_string_id']==='composite'&&strpos(json_encode($result),'update_special_favorite_folder')!==false,'first favorite prepares its native folder without network poster acquisition');
+$a->pos=array(0,0);$off=$a->buttonNodes(false,false);$on=$a->buttonNodes(true,true);check($off[2]['specific_def']['children'][0]['specific_def']['url']!==$on[2]['specific_def']['children'][0]['specific_def']['url']&&$off[3]['specific_def']['children'][0]['specific_def']['url']!==$on[3]['specific_def']['children'][0]['specific_def']['url']&&strpos(json_encode($on),'mark_indicator')===false,'favorite and watched statuses stay visible independently of focus');
+$mark->parent_sel_state='[0,3,0,0,"",0]';$result=$duplex->handle_user_input($mark,$cookies);check($result['handler_string_id']==='composite'&&strpos(json_encode($result),'update_watched_marks')!==false,'actual watched Enter repaints button and delegates canonical history writer');
 
 DuplexPatcher::purgeTree($base,$base);
 echo 'UI, settings, phone, native IDs and TV: '.$checks." checks passed\n";

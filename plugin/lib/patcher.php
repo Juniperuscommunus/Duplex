@@ -100,6 +100,7 @@ class DuplexPatcher {
             if(!rename($stage,$p->overlay))throw new Exception('Не удалось применить подмену.');$installed=true;self::failpoint('installed');
             unset($state['error']);$state['enabled']=true;$state['integration']=$id;$state['firmware']=$m['firmware'];$state['pending_restart']=true;
             DuplexStore::write($p->data.'/state.json',$state);
+            self::prepareMovieGeometry($p,true);
             /* A cleanup failure must never roll a committed working pair back to a half-removed pair. */
             if($moved){try{self::removeOwned($old);}catch(Exception $cleanup){self::unlock($lock);return $state;}}
             @unlink($p->data.'/transaction.json');self::unlock($lock);return $state;
@@ -114,6 +115,20 @@ class DuplexPatcher {
             @unlink($p->data.'/transaction.json');self::unlock($lock);throw $e;
         }
     }
+    static function writePrepared($file,$value){
+        $uid=@fileowner($file);$gid=@filegroup($file);$mode=@fileperms($file);DuplexStore::write($file,$value);
+        if($uid!==false)@chown($file,$uid);if($gid!==false)@chgrp($file,$gid);if($mode!==false)@chmod($file,$mode&0777);
+    }
+    static function prepareMovieGeometry($p,$enabled){
+        $dir=$p->base.'/flashdata/plugins_epfs/shell_ext';if(!is_dir($dir)||is_link($dir))return;
+        foreach(glob($dir.'/*.json')as$file){
+            if(is_link($file)||!preg_match('/^(movies|series)_.*\.json$/D',basename($file)))continue;
+            $v=json_decode((string)@file_get_contents($file),true);if(!is_array($v)||!isset($v['data']['pane']['vod_r']))continue;
+            $old=$v;if($enabled){if(!isset($v['data']['_duplex_original_vod_r']))$v['data']['_duplex_original_vod_r']=$v['data']['pane']['vod_r'];$v['data']['pane']['vod_r']=array('x'=>0,'y'=>0,'w'=>1920,'h'=>1080);}
+            elseif(isset($v['data']['_duplex_original_vod_r'])){$v['data']['pane']['vod_r']=$v['data']['_duplex_original_vod_r'];unset($v['data']['_duplex_original_vod_r']);}
+            if($old!==$v)self::writePrepared($file,$v);
+        }
+    }
     static function stockImages($value,$p,&$missing){
         if(is_array($value)){foreach($value as$k=>$v)$value[$k]=self::stockImages($v,$p,$missing);return $value;}
         if(is_string($value)&&preg_match('~^http://127\.0\.0\.1(?::[0-9]+)?/cgi-bin/plugins/duplex/image\?i=([a-f0-9]{40})$~D',$value,$m)){
@@ -123,6 +138,7 @@ class DuplexPatcher {
         }return $value;
     }
     static function invalidateMovieViews($p){
+        self::prepareMovieGeometry($p,false);
         /* Restore original poster URLs in prepared EPFs before a USB shell or
            an offline boot can reuse them. Keep unrelated native and TV data. */
         $cache=$p->base.'/flashdata/plugins_epfs/shell_ext';
@@ -132,7 +148,7 @@ class DuplexPatcher {
             if(strpos(str_replace('\\/','/',$raw),'/cgi-bin/plugins/duplex/image')===false)continue;
             $value=json_decode($raw,true);$missing=!is_array($value);$value=self::stockImages($value,$p,$missing);
             if($missing){if(!@unlink($file))throw new Exception('Не удалось обновить сохранённые списки фильмов.');}
-            else {$uid=@fileowner($file);$gid=@filegroup($file);$mode=@fileperms($file);DuplexStore::write($file,$value);if($uid!==false)@chown($file,$uid);if($gid!==false)@chgrp($file,$gid);if($mode!==false)@chmod($file,$mode&0777);}
+            else self::writePrepared($file,$value);
         }
         $src=@file_get_contents($p->firmware.'/common/ui_dirty.php');if(!$src)return;
         if(!preg_match('~const\s+EPFS_DIRTY_PATH\s*=\s*"(/tmp/ui/dirty/[A-Za-z0-9_-]+)"~',$src,$path))return;

@@ -76,6 +76,9 @@ class DuplexBrowse {
     static function watchView($view,$parent){
         self::rememberRows($view,$parent);
         $view=self::covers($view);if(cbml_get($view,'view_kind')!=='view_rows'||!isset($view['data']['pane']))return $view;
+        /* Dune composites fanart into vod_r before creating its image node. */
+        if(!isset($view['data']['_duplex_original_vod_r'])&&isset($view['data']['pane']['vod_r']))$view['data']['_duplex_original_vod_r']=$view['data']['pane']['vod_r'];
+        $view['data']['pane']['vod_r']=array('x'=>0,'y'=>0,'w'=>1920,'h'=>1080);
         $path=DuplexNative::data().'/browse-actions-'.sha1($parent).'.json';$map=cbml_get($view['data'],'actions',array());if(CbmlStore::read($path)!==$map)CbmlStore::write($path,$map);
         $view['data']['actions']['timer']=cbml_input('browse_tick',array('browse_parent'=>$parent,'style_pending'=>true));
         $view['data']['timer']=array('delay_ms'=>850,'reset_on_keypress'=>true);return $view;

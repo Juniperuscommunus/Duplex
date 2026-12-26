@@ -439,8 +439,8 @@ class CbmlA2 {
    $rx=96;$parts=explode('     •     ',$c['ratings']);
    while($parts&&preg_match('/^(IMDb|КП|TMDb)  ([0-9,]+)$/u',$parts[0],$m)){
     array_shift($parts);$imdb=$m[1]==='IMDb';$tmdb=$m[1]==='TMDb';
-    $w=$imdb?88:($tmdb?58:42);
-    if($imdb)$this->img('imdb',$rx,240,$w,42);elseif($tmdb)$this->img('tmdb',$rx,240,$w,42);else $this->kpLogo($rx,240,42);
+    $w=$imdb?88:($tmdb?100:42);
+    if($imdb)$this->img('imdb',$rx,240,$w,42);elseif($tmdb)$this->img('tmdb-rating',$rx,240,$w,42);else $this->kpLogo($rx,240,42);
     $this->txt($m[2],$rx+$w+12,230,65,46,30);
     $rx+=$w+85;
    }
@@ -465,16 +465,17 @@ class CbmlA2 {
   function atlas($name,$rect,$x,$y,$w,$h,$id=null){
    $sx=$w/$rect[2];$sy=$h/$rect[3];return a2_node('panel',$x,$y,$w,$h,array('children'=>array(a2_node('image',-$rect[0]*$sx,-$rect[1]*$sy,1254*$sx,1254*$sy,array('url'=>$this->cardAsset($name),'alpha'=>255,'keep_aspect_ratio'=>false,'upscale_enabled'=>true)))),$id);
   }
-  function buttonNodes(){
-   $this->nodes=array();list($row,$x)=$this->pos;$watched=$this->watched();
+  function buttonNodes($favorite=null,$watched=null){
+   $this->nodes=array();list($row,$x)=$this->pos;if($watched===null)$watched=$this->watched();if($favorite===null)$favorite=DuplexMarks::favorite($this);
 
    for($i=0;$i<8;$i++){
     $box=$this->buttonBox($i);$selected=!$row&&$i===$x;$kids=array();
-    foreach(array(0,1) as $on)$kids[]=a2_node('image',0,0,$box[1],92,array('url'=>$this->cardAsset('button-'.$box[1].'-'.$on.'-'.(($i===3&&$watched)||($i===2&&DuplexMarks::favorite($this))?1:0)),'alpha'=>$on===(int)$selected?255:0,'keep_aspect_ratio'=>false,'upscale_enabled'=>true),'button_'.($on?'on_':'off_').$i);
+    foreach(array(0,1) as $on)$kids[]=a2_node('image',0,0,$box[1],92,array('url'=>$this->cardAsset('button-'.$box[1].'-'.$on.'-'.(($i===3&&$watched)||($i===2&&$favorite)?1:0)),'alpha'=>$on===(int)$selected?255:0,'keep_aspect_ratio'=>false,'upscale_enabled'=>true),'button_'.($on?'on_':'off_').$i);
     $kids[]=$this->buttonGlyph($i,$box[1]);
     $this->nodes[]=a2_node('panel',$box[0],6,$box[1],92,array('children'=>$kids),'button_'.$i);
    }
    $labels=array('Просмотр','Трейлеры','Избранное','Просмотрено','Информация','Редактировать данные','Сменить фан-арт','Дополнительные материалы');
+   if($favorite)$labels[2]='В избранном';if(!$watched)$labels[3]='Отметить просмотренным';
    $box=$this->buttonBox($x);$this->nodes[]=a2_node('panel',$box[0]+$box[1]/2-150,107,300,32,array('children'=>array($this->buttonCaption(!$row?$labels[$x]:''))),'button_caption');return $this->nodes;
   }
   function buttonGlyph($i,$width=92){
@@ -482,8 +483,10 @@ class CbmlA2 {
    if($i===2)return a2_node('image',($width-36)/2,28,36,36,array('url'=>$this->cardAsset('thumb-up'),'alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true));
    $r=$rects[$i];$scale=36/max($r[2],$r[3]);$iw=$r[2]*$scale;$ih=$r[3]*$scale;return $this->atlas('buttons-atlas',$r,($width-$iw)/2,(92-$ih)/2,$iw,$ih);
   }
-  function personButton($index,$selected,$left,$top){
-   return a2_node('panel',$left,$top,92,92,array('children'=>array(a2_node('image',0,0,92,92,array('url'=>$this->cardAsset('button-92-'.($selected?1:0).'-'.($index===2&&DuplexMarks::favorite($this)?1:0)),'alpha'=>255,'keep_aspect_ratio'=>false,'upscale_enabled'=>true)),$this->buttonGlyph($index))));
+  function personButton($index,$selected,$left,$top,$favorite=null){
+   if($favorite===null)$favorite=DuplexMarks::favorite($this);
+   $kids=array(a2_node('image',0,0,92,92,array('url'=>$this->cardAsset('button-92-'.($selected?1:0).'-'.($index===2&&$favorite?1:0)),'alpha'=>255,'keep_aspect_ratio'=>false,'upscale_enabled'=>true)),$this->buttonGlyph($index));
+   return a2_node('panel',$left,$top,92,92,array('children'=>$kids),'person_button_'.$index);
   }
   function buttonCaption($text){return a2_node('ttf_label',0,0,300,32,array('text'=>$text,'font_size'=>20,'text_color'=>'#FFBCC4CF','max_num_lines'=>1,'halign'=>1,'fit'=>'insert_ellipsis'));}
  function draw(){
