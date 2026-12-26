@@ -7,7 +7,7 @@ class DuplexShellPlugin extends MainPlugin {
     function __construct(){
         parent::__construct();
         $p=new DuplexPaths(null,dirname(dirname(__FILE__)));$s=DuplexStore::read($p->data.'/state.json',array());
-        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse13';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
+        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse14';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
         DuplexStore::write($p->data.'/active.json',array('integration'=>duplex_get($s,'integration'),'pid'=>getmypid(),'at'=>time()));
     }
     private function ownURL($url){return is_string($url)&&(strpos($url,'a2v19:')===0||strpos($url,'a2e19:')===0||strpos($url,'a2w:')===0);}

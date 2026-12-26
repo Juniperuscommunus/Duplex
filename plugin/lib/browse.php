@@ -3,10 +3,11 @@ class DuplexBrowse {
     static function parentURL($input){
         $url=cbml_get($input,'parent_media_url','');if(!$url)$url=cbml_get($input,'folder_key','');
         if(strpos($url,'shell_ext:')===0)$url=substr($url,10);
-        if(preg_match('/^(movies|series)_(all|my_collection)$/D',$url,$m))return $m[2]==='my_collection'?GenreRowsScreen::get_media_url_str_for_all($m[2],$m[1]==='series'?1:0):GenreRowsScreen::get_media_url_str_for_mdb($m[2],$m[1]==='series'?1:0);
+        if(preg_match('/^(movies|series)_([A-Za-z0-9._:-]+)$/D',$url,$m))return $m[2]==='my_collection'?GenreRowsScreen::get_media_url_str_for_all($m[2],$m[1]==='series'?1:0):GenreRowsScreen::get_media_url_str_for_mdb($m[2],$m[1]==='series'?1:0);
         return $url;
     }
     static function movieList($plugin,$url){
+        $url=self::parentURL(array('parent_media_url'=>$url));
         if(in_array($url,array('movies_all','movies_my_collection','series_all','series_my_collection'),true))return true;
         $u=MediaURL::decode($url);$id=HD::get($u,'screen_id','');
         if(in_array($id,array('embedded_tv','tv','channels','epg','radio','music'),true))return false;
@@ -20,10 +21,11 @@ class DuplexBrowse {
         $id=cbml_get($value,'id','');$url=cbml_get($value,'media_url','');$movie=$poster||(is_string($id)&&strpos($id,'icon:')===0);
         if(is_string($url)&&$url!==''){$u=json_decode($url,true);$movie=$movie||cbml_get($u,'screen_id')==='movie';}
         if($movie)foreach(array('icon_url','icon_path')as$k)if(!empty($value[$k])){
-            $source=$value[$k];if(strpos($source,'plugin_file://icons/')===0)$source=str_replace('plugin_file://icons/','plugin_file://%shell_ext%/icons/',$source);
+            $source=$value[$k];if(preg_match('~^http://127\.0\.0\.1(?::[0-9]+)?/cgi-bin/plugins/duplex/image\?i=[a-f0-9]{40}$~D',$source))continue;
+            if(strpos($source,'plugin_file://icons/')===0)$source=str_replace('plugin_file://icons/','plugin_file://%shell_ext%/icons/',$source);
             $masked=CbmlA2Images::url($source,240,360,16,'cover');if($masked)$value[$k]=$masked;
         }
-        foreach($value as$k=>$v)if(is_array($v))$value[$k]=self::covers($v,$movie&&$k==='view_item_params');
+        foreach($value as$k=>$v)if(is_array($v)||is_object($v))$value[$k]=self::covers($v,$movie&&$k==='view_item_params');
         return $value;
     }
     static function actions($plugin,$parent){
@@ -41,6 +43,11 @@ class DuplexBrowse {
         $pane=a2_node('panel',0,0,1100,590,array('children'=>$children),'duplex_info_root');
         $pane['extra_variant_defs']=array(array('ref_id'=>'info_inf_dimmed','geom_def'=>null,'props'=>array('alpha'=>64)));return $pane;
     }
+    static function readyHeader($a){
+        /* The native row prepaint must never wait for a remote title image. */
+        $logo=cbml_get($a->card,'logo','');if(preg_match('~^https?://~i',$logo))$a->card['logo']=CbmlA2Source::cachedLogo($a->data,$logo,0,false);
+        return $a->headerNodes();
+    }
     static function info($action,$input,$plugin=null,$poll=true){
         if(!is_array($action))return $action;
         if(cbml_get($action,'handler_string_id')==='composite'){
@@ -49,13 +56,13 @@ class DuplexBrowse {
         if(!in_array(cbml_get($action,'handler_string_id'),array('update_rows_info','plugin_update_rows_info'),true))return $action;
         $id=cbml_get($input,'item_id',cbml_get($input,'selected_item_id',''));
         list($type,$mid)=RowsScreenCommon::parse_item_id($id);if($type!=='movie'||!$mid)return $action;
-        $cache=DunemdbCache::get_instance();$m=DuplexNative::get($cache->movie_by_id,$mid);if(!$m)return $action;
+        $cache=DunemdbCache::get_instance();$m=$cache->get_short_movie($mid);if(!$m)return $action;
         list($d,$meta)=DuplexNative::record($m);$data=DuplexNative::data();$scope=DuplexNative::SCOPE;
         $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);
         if(!$a->card){$a->buildCard($d,$meta,null,true,false);$a->card['is_series']=CbmlMetadata::isSeries($d);CbmlStore::write($a->path,$a->card);}
         $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);DuplexNative::applyTechnical($a,$d);
         if($poll){CbmlA2Banner::schedule($data,$scope,$d,$meta);self::neighbors($mid,self::parentURL($input));}
-        $nodes=$a->headerNodes();
+        $nodes=self::readyHeader($a);
         /* Native pane is at (96,25); use the exact same header geometry as the card. */
         foreach($nodes as&$node){$node['geom_def']['align_def']['x']-=96;$node['geom_def']['align_def']['y']-=25;}unset($node);
         $info=&$action['data']['info'];$info['info_defs']=array(self::headerPanel($nodes,$id));
@@ -99,11 +106,17 @@ class DuplexBrowse {
         if((string)cbml_get($context,'selected_header','0')==='1')return $behaviour;
         $selected=cbml_get($context,'selected_item_id','');if($selected&&strpos($selected,'icon:')!==0)return $behaviour;
         if($selected&&(!$s||self::parentURL($s['input'])!==$parent||$selected!==cbml_get($s['input'],'item_id',''))){
+            /* A missed callback may need one retry. Never repeatedly invalidate the
+               whole native fanart while waiting for an unsupported/stale view. */
+            $repair=array('parent'=>$parent,'item'=>$selected);$path=$data.'/browse-repair102.json';
+            if(CbmlStore::read($path)===$repair)return $behaviour;CbmlStore::write($path,$repair);
             $behaviour['data']['post_action']=a2_action('plugin_update_rows_info',array('clear_cache'=>true,'post_action'=>null));return $behaviour;
         }
-        if(!$s||($token&&cbml_get($s,'token')!==$token)||self::parentURL($s['input'])!==$parent||cbml_get($s,'until',0)<microtime(true))return $behaviour;
+        /* Local group refresh also works after a long visit to the card. It never
+           fetches metadata or changes the background, even after the initial poll. */
+        if(!$s||($token&&cbml_get($s,'token')!==$token)||self::parentURL($s['input'])!==$parent)return $behaviour;
         $cid=cbml_get($s,'cid');if(!$cid)return $behaviour;$a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$cid);if(!$a->card)return $behaviour;
-        $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);$nodes=$a->headerNodes();foreach($nodes as&$node){$node['geom_def']['align_def']['x']-=96;$node['geom_def']['align_def']['y']-=25;}unset($node);
+        $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);$nodes=self::readyHeader($a);foreach($nodes as&$node){$node['geom_def']['align_def']['x']-=96;$node['geom_def']['align_def']['y']-=25;}unset($node);
         $changes=array();foreach(self::groups($nodes)as$name=>$items){$hash=sha1(json_encode($items));if(cbml_get(cbml_get($s,'groups',array()),$name)!==$hash){$s['groups'][$name]=$hash;$changes[]=array('id'=>'duplex_live_'.$name,'children'=>array(self::groupPanel($items,$selected.':'.$name)),'transition'=>'none');}}
         if($changes){CbmlStore::write($data.'/browse.json',$s);return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>$changes,'post_action'=>$behaviour));}
         return $behaviour;
