@@ -22,7 +22,7 @@ $token=str_repeat('8',32);$file=CbmlA2Phone::path($data,sha1($token));
 CbmlStore::write($file,array('provider'=>'tmdb','token'=>$token,'host'=>'192.0.2.1','until'=>time()+300,'status'=>'pending'));
 $foreign=CbmlA2Phone::receive($data,$token,'POST',array('tmdb_key'=>str_repeat('a',32)),'192.0.2.1','http://other.invalid');verify($foreign[0]===403,'TMDb rejects a foreign origin');
 $text=DuplexInfo::text();$lines=CbmlA2Window::lines($text,1380,30);
-verify(strpos(implode(' ',$lines),'Read Access Token')!==false&&strpos(implode(' ',$lines),'certified by TMDB')!==false,'complete settings instructions and attribution survive wrapping');
+verify(strpos(implode(' ',$lines),'Ключ Кинопоиска')!==false&&strpos(implode(' ',$lines),'certified by TMDB')!==false,'complete settings instructions and attribution survive wrapping');
 $view=DuplexInfo::view(999999);
 verify($view['data']['sel_state']>0&&isset($view['data']['actions']['key_page_up']),'settings page can scroll to the final attribution');
 $card=array('name'=>'Пример','year'=>2020,'sources'=>array('TheMovieDB'=>'42'),'is_series'=>false);

@@ -13,6 +13,7 @@ class CbmlA2Images {
  static function enabled(){if(self::$enabled!==null)return self::$enabled;return self::$enabled=(getenv('FS_PREFIX')!==''&&self::binary()!=='');}
  static function source($url,$validate=true){
   if(preg_match('~^plugin_file://(?:%duplex%/)?a2/([a-z0-9_-]+\.png)$~D',$url,$m))return self::root().'/a2/'.$m[1];
+  $people=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/duplex_people_favorites/';if(strpos($url,'file://'.$people)===0&&preg_match('~^duplex-[a-f0-9]{24}/photo[.]png$~D',substr($url,strlen('file://'.$people)))){$local=substr($url,7);return is_file($local)?$local:'';}
   if(substr($url,0,7)==='file://'&&class_exists('CbmlA2Editor')){$local=CbmlA2Editor::localImage(substr($url,7),$validate);if($local)return substr($local,7);}
   if(preg_match('~^cached_image://(mdb/(?:movie_poster|coll_poster|person_photo|movie_fanart)/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png)):(https?://.+)$~D',$url,$m)){
    $path=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/image_cache/'.$m[1];

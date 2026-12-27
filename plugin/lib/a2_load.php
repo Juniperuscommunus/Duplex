@@ -2,7 +2,7 @@
 require_once dirname(__FILE__).'/native_metadata.php';
 /* Fast first paint; network jobs run in separate PHP processes, never in key callbacks. */
 class CbmlA2Load {
- const VERSION=100;
+ const VERSION=103;
  static function configuration($dir){return sha1(DuplexTmdb::key($dir).':'.(DuplexSources::kinopoisk($dir)?CbmlA2Extra::storedKey($dir):'off'));}
  static function status($a){return CbmlStore::read($a->path.'.load19');}
  static function pending($a){if(CbmlA2Reviews::pending($a))return true;$tm=CbmlStore::read($a->path.'.tmdb100');if(cbml_get($tm,'stage')==='loading'&&time()-cbml_get($tm,'at',0)<90)return true;$s=self::status($a);return is_array($s)&&in_array(cbml_get($s,'stage'),array('queued','native','primary','extras'),true)&&time()-cbml_get($s,'started',0)<100;}
@@ -21,8 +21,8 @@ class CbmlA2Load {
   if(!$old){
    $preview=CbmlStore::read($a->path.'.preview19');
    if(cbml_get($preview,'id')===$id&&is_array(cbml_get($preview,'card')))$a->card=$preview['card'];
-   else{$a->buildCard($d,$meta,$catalog,true,false);}
-   if($series){$a->card['is_series']=true;$a->card['seasons']=array();$a->card['name']=CbmlMetadata::seriesTitle($d['name']);}
+   else{if(!$series)$a->buildCard($d,$meta,$catalog,true,false);}
+   if($series){$a->prepareSeries($d,$meta,$catalog,new DuplexMetadata($base,$data),$base,false,false);}
    $a->card['_provisional']=true;$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($a->path,$a->card);
   }
   $native=array();$nativePath=$base.'/flashdata/custom_mdb/user_movie/'.$a->mid.'.json';
@@ -56,10 +56,17 @@ class CbmlA2Load {
  static function refresh($a){
   if($a->pid||$a->seenRevision===cbml_get($a->card,'_revision',''))return null;
   $a->seenRevision=cbml_get($a->card,'_revision','');
-  if(!empty($a->card['is_series']))$a->viewOffset=$a->browseOffset($a->pos[0]);
-  return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>array(array('id'=>'header','children'=>$a->headerNodes(),'transition'=>'none'),array('id'=>'browse_content','children'=>$a->browseNodes(),'transition'=>'none')),'sel_state'=>$a->serialState()));
+  $changes=array(array('id'=>'header','children'=>$a->headerNodes(),'transition'=>'none'),array('id'=>'browse_content','children'=>$a->browseNodes(),'transition'=>'none'),array('id'=>'browse_hint','children'=>$a->hintNodes(),'transition'=>'none'));
+  if(!empty($a->card['is_series'])){$old=$a->viewOffset;$a->viewOffset=$a->browseOffset($a->pos[0]);$delta=$a->viewOffset-$old;if($delta)$changes[]=array('id'=>'browse','view_position'=>array('x'=>0,'y'=>$delta),'transition'=>'none');}
+  return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>$changes,'sel_state'=>$a->serialState()));
  }
  static function decorate($a,$refresh,$action){return self::chain(array_merge(self::takeNative($a),array($refresh,$action)));}
+ static function firstPaint($a){
+  /* Clearing a native file-browser OSD can omit already decoded icons until the next paint.
+     Repaint a text child once; keep all image objects and the fanart intact. */
+  $nodes=$a->buttonNodes();$caption=end($nodes);
+  return self::chain(array(a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>array(array('id'=>'button_caption','children'=>$caption['specific_def']['children'],'transition'=>'none')),'sel_state'=>$a->serialState())),self::tick($a)));
+ }
  static function tick($a){
   $refresh=self::refresh($a);$actions=self::takeNative($a);if($refresh)$actions[]=$refresh;
   $actions[]=a2_action('change_behaviour',array('actions'=>$a->actions(),'timer'=>self::pending($a)?array('delay_ms'=>400):null));

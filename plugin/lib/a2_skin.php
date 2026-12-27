@@ -90,18 +90,18 @@ class CbmlA2Skin {
     }
     static function roundedImage($url,$x,$y,$w,$h,$radius,$id=null,$alpha=255,$cover=false,$fallback='',$fit=null) {
         $radius=max(0,min((int)$radius,(int)($w/2),(int)($h/2)));$kids=array();
-        $mode=$fit==='portrait'?'portrait':($cover?'cover':'stretch');
+        $mode=$fit==='portrait'?'portrait':'cover';
         $masked=CbmlA2Images::url($url,$w,$h,$radius,$mode);
         if($masked!==''){
             $props=array('url'=>$masked,'alpha'=>$alpha,'keep_aspect_ratio'=>false,'upscale_enabled'=>true);
             if($fallback){$failed=CbmlA2Images::url($fallback,$w,$h,$radius,$mode);if($failed&&$failed!==$masked)$props['load_failed_url']=$failed;}
             return a2_node('panel',$x,$y,$w,$h,array('alpha'=>255,'children'=>array(a2_node('image',0,0,$w,$h,$props))),$id);
         }
-        $iw=$cover?max($w,(int)ceil($h*16/9)):$w;$ih=$cover?max($h,(int)ceil($w*9/16)):$h;
+        $iw=$w;$ih=$h;
         $ix=(int)(($w-$iw)/2);$iy=(int)(($h-$ih)/2);
         if($fit==='portrait'){$iw=$w;$ih=(int)round($w*1.5);$ix=0;$iy=-(int)round($w*.2);}
         foreach(self::roundedBands($w,$h,$radius) as $g){
-            $props=array('url'=>$url,'alpha'=>(int)round($alpha*$g[4]/255),'keep_aspect_ratio'=>false,'upscale_enabled'=>true);
+            $props=array('url'=>$url,'alpha'=>(int)round($alpha*$g[4]/255),'keep_aspect_ratio'=>true,'upscale_enabled'=>true);
             if($fallback)$props['load_failed_url']=$fallback;
             $kids[]=a2_node('panel',$g[0],$g[1],$g[2],$g[3],array('alpha'=>255,'children'=>array(a2_node('image',$ix-$g[0],$iy-$g[1],$iw,$ih,$props))));
         }

@@ -20,12 +20,10 @@ class DuplexFw extends DunePluginFw {
         if($enabled&&!$active)$status.=' — требуется перезапуск интерфейса';
         $key=CbmlA2Extra::storedKey($p->data.'/a2/settings');
         $tmdb=DuplexTmdb::key($p->data.'/a2/settings');$kpOn=DuplexSources::kinopoisk($p->data.'/a2/settings');
-        $tmdbStatus=DuplexTmdb::userKey($p->data.'/a2/settings')!==''?'личный ключ сохранён':($tmdb!==''?'ключ приложения встроен':'ключ не введён');
         $defs=array(cbml_label('Дуплекс '.$this->version().' — '.$status),
             cbml_label('Ключи: Кинопоиск — '.($key!==''?'есть':'нет').'; TMDb — '.($tmdb!==''?'есть':'нет')),
             cbml_button('about','Информация',cbml_input('about')),
             cbml_button('kinopoisk','Ключ Кинопоиска: '.($key!==''?'сохранён':'не введён').' · источник '.($kpOn?'включён':'выключен'),cbml_input('kinopoisk')),
-            cbml_button('phone_tmdb','Ключ TMDb: '.$tmdbStatus,cbml_input('phone_tmdb')),
             cbml_button($enabled&&$current?'disable':'enable',$enabled&&$current?'Выключить Дуплекс':'Включить Дуплекс',cbml_input($enabled&&$current?'disable':'enable')),
             cbml_button('reset','Выключить и подготовить к удалению',cbml_input('reset_confirm')),
             cbml_button('restart','Перезагрузка интерфейса',cbml_input('restart')));
@@ -46,10 +44,9 @@ class DuplexFw extends DunePluginFw {
         if($id==='about')return $this->about();
         if($id==='kinopoisk')return $this->kinopoisk();
         if($id==='info_scroll')return DuplexInfo::scroll((int)cbml_get($in,'offset',0),(int)cbml_get($in,'previous',0));
-        if($id==='phone_tmdb')return CbmlA2Phone::start($p->data,'tmdb');
         if($id==='kp_toggle'){DuplexSources::setKinopoisk($p->data.'/a2/settings',!DuplexSources::kinopoisk($p->data.'/a2/settings'));$v=$this->settings();return cbml_action('reset_controls',array('defs'=>$v['data']['defs'],'initial_sel_ndx'=>3));}
         if($id==='phone')return CbmlA2Phone::start($p->data);
-        if($id==='phone_saved'){$v=$this->settings();return cbml_action('reset_controls',array('defs'=>$v['data']['defs'],'initial_sel_ndx'=>cbml_get($in,'provider')==='tmdb'?4:3));}
+        if($id==='phone_saved'){$v=$this->settings();return cbml_action('reset_controls',array('defs'=>$v['data']['defs'],'initial_sel_ndx'=>3));}
         if($id==='kp_phone_tick'){
             $pid=cbml_get($in,'phone_id','');$a=CbmlA2Phone::tick($p->data,$pid);$ps=CbmlStore::read(CbmlA2Phone::path($p->data,$pid));
             if(cbml_get($ps,'status')==='saved'&&cbml_get($a,'handler_string_id')==='close_and_run')$a['data']['post_action']=cbml_input('phone_saved',array('provider'=>cbml_get($ps,'provider')));return $a;

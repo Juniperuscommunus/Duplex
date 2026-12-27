@@ -87,6 +87,11 @@ class CbmlA2 {
  public $base,$data,$original,$url,$card,$nodes,$pos,$pref;
  function img($url,$x,$y,$w,$h){
   if(!$url)return;
+  if($url==='tmdb-rating'){
+   /* The 200x88 artwork has transparent margins: its visible bounds are (2,4)-(197,86). */
+   $scale=$h/82;$image=a2_node('image',-2*$scale,-4*$scale,200*$scale,88*$scale,array('url'=>'plugin_file://%duplex%/a2/tmdb-rating.png','alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true));
+   $this->nodes[]=a2_node('panel',$x,$y,$w,$h,array('children'=>array($image)));return;
+  }
   if(preg_match('/^(?:focus|b[0-5]1)$/D',$url))$url='lav-'.$url;
   if(strpos($url,'://')===false)$url='plugin_file://%duplex%/a2/'.$url.'.png';
   $this->nodes[]=a2_node('image',$x,$y,$w,$h,array('url'=>$url,'alpha'=>255,'keep_aspect_ratio'=>false,'upscale_enabled'=>true));
@@ -189,7 +194,7 @@ class CbmlA2 {
    if(count($similar)===10)break;
   }
   $logo=CbmlMetadata::url(cbml_get($d,'logo',''));$bg=cbml_get($meta,'imgBackdrops',array());
-  if($bg){
+  {
    $nativeLogo=CbmlPreview::seriesLogo($meta);
    $artMeta=$meta;$artMeta['type']=CbmlMetadata::isSeries($d)?'series':'movie';$art=CbmlA2Source::artwork($this->data,$artMeta,$year,2300,$online&&$nativeLogo==='');
    if($nativeLogo!=='')$logo=$nativeLogo;
@@ -200,7 +205,7 @@ class CbmlA2 {
     if(!$same)$bg[]=$art['background'];
    }
    if(empty($d['studio'])&&!empty($art['studio']))$ratings[]=$art['studio'];
-  }else $logo='';
+  }
   if($logo){$ready=CbmlA2Source::cachedLogo($this->data,$logo,1400,false);if($ready!=='')$logo=$ready;}
   $this->card=array('name'=>CbmlMetadata::isSeries($d)?CbmlMetadata::seriesTitle($d['name']):CbmlMetadata::cleanTitle($d['name']),'year'=>$year,'line'=>implode('    •    ',array_filter($line)),
    'original'=>(string)cbml_get($d,'original_name',''),'ratings'=>implode('     •     ',$ratings),'desc'=>trim(strip_tags(cbml_get($d,'description',a2_local(cbml_get($meta,'description',''))))),'director'=>$director,'directors'=>$directors,'writers'=>$writers,'cast'=>$cast,'names'=>CbmlPreview::actors($d,$meta),
@@ -210,7 +215,7 @@ class CbmlA2 {
   $this->card=DuplexTmdb::enrichCard($this->data,CbmlA2Extra::enrichCard($this->data,$this->card,false));$this->reviewRows=$this->factRows=null;
   if($previous&&CbmlMatch::normalize(CbmlMetadata::seriesTitle($previous['name']))===CbmlMatch::normalize(CbmlMetadata::seriesTitle($this->card['name']))&&(!cbml_get($previous,'year')||!$year||abs($previous['year']-$year)<=1)){
    foreach(array('bg','logo','poster','desc','cast','directors','writers','director','names','similar')as $field)if(empty($this->card[$field])&&!empty($previous[$field]))$this->card[$field]=$previous[$field];
-   if(!empty($previous['bg']))$this->card['bg']=array_values(array_unique(array_merge($previous['bg'],$this->card['bg'])));
+   if(!empty($previous['bg']))$this->card['bg']=array_values(array_unique(array_merge($this->card['bg'],$previous['bg'])));
    $this->card['sources']=array_merge(cbml_get($previous,'sources',array()),$this->card['sources']);
    if(!preg_match('/КП\s+/u',$this->card['ratings'])&&preg_match('/КП  [0-9,]+/u',cbml_get($previous,'ratings',''),$kp))$this->card['ratings']=$kp[0].'     •     '.$this->card['ratings'];
   }

@@ -72,23 +72,23 @@ class CbmlA2Source {
   return cbml_get($r,'code')==100?cbml_get($r,'result'):null;
  }
  static function artwork($dir,$meta,$year,$timeout=2300,$online=true){
+  $out=array();$logo=CbmlPreview::seriesLogo($meta);if($logo)$out['logo']=$logo;
+  $b=cbml_get($meta,'imgBackdrops',array());if(!empty($b[0]))$out['background']=$b[0];
   $seed=array('sources'=>cbml_get($meta,'sources',array()),'is_series'=>cbml_get($meta,'type')==='series','year'=>$year);
-  $official=DuplexTmdb::details($dir,$seed,false);
-  if($official){$out=array();foreach(cbml_get(cbml_get($official,'images',array()),'logos',array())as$l)if(cbml_get($l,'iso_639_1')==='ru'){$out['logo']=DuplexTmdb::image($l['file_path'],'w500');break;}$bg=DuplexTmdb::image(cbml_get($official,'backdrop_path',''),'w1280');if($bg)$out['background']=$bg;if($out)return $out;}
-  $type=cbml_get($meta,'type')==='series'?'series':'movie';$sources=cbml_get($meta,'sources',array());
-  $imdb=cbml_get($sources,'IMDB','');$tmdb=cbml_get($sources,$type==='series'?'TheMovieDBTV':'TheMovieDB','');
-  if(preg_match('/^(?:tt)?([0-9]{5,12})$/D',$imdb,$m))$key='tt'.$m[1];
-  elseif(preg_match('/^[0-9]{1,12}$/D',$tmdb))$key='tmdb:'.$tmdb;
-  else return array();
-  $path=$dir.'/art-v3-'.$type.'-'.str_replace(':','-',$key).'.json';
-  $cache=CbmlStore::read($path);
-  if(cbml_get($cache,'until',0)>time())return $cache['value'];
-  if(!$online||self::META==='')return cbml_get($cache,'value',array());
-  $endpoint=str_replace('/meta/movie/','/meta/'.$type.'/',self::META);$m=cbml_get(self::fetch($endpoint.$key.'.json',$timeout),'meta');
-  $value=self::artFields($m,$key,$year,$type);
-  if(!$value&&$cache)$value=$cache['value'];
-  CbmlStore::write($path,array('until'=>time()+($value?604800:60),'value'=>$value));
-  return $value;
+  if(empty($out['logo'])||empty($out['background'])){
+   $official=DuplexTmdb::details($dir,$seed,false);
+   foreach(cbml_get(cbml_get($official,'images',array()),'logos',array())as$l)if(empty($out['logo'])&&cbml_get($l,'iso_639_1')==='ru'){$out['logo']=DuplexTmdb::image($l['file_path'],'w500');break;}
+   $bg=DuplexTmdb::image(cbml_get($official,'backdrop_path',''),'w1280');if(empty($out['background'])&&$bg)$out['background']=$bg;
+  }
+  /* Reuse previously downloaded TMDb artwork without contacting the retired proxy. */
+  $sources=cbml_get($meta,'sources',array());$imdb=cbml_get($sources,'IMDB','');$tmdb=cbml_get($sources,$seed['is_series']?'TheMovieDBTV':'TheMovieDB','');$key='';
+  if(preg_match('/^(?:tt)?([0-9]{5,12})$/D',$imdb,$m))$key='tt'.$m[1];elseif(ctype_digit((string)$tmdb))$key='tmdb-'.$tmdb;
+  if($key){$old=CbmlStore::read($dir.'/art-v3-'.($seed['is_series']?'series':'movie').'-'.$key.'.json');foreach(array('logo','background')as$k)if(empty($out[$k])&&!empty($old['value'][$k]))$out[$k]=$old['value'][$k];}
+  if(empty($out['logo'])||empty($out['background'])){
+   $film=CbmlA2Extra::record($dir,$seed,$online);
+   if(empty($out['logo'])){$logo=CbmlMetadata::url(cbml_get($film,'logoUrl',''));if($logo)$out['logo']=$logo;}
+   if(empty($out['background'])){$bg=CbmlMetadata::url(cbml_get($film,'coverUrl',''));if($bg)$out['background']=$bg;}
+  }return $out;
  }
  static function artFields($m,$key,$year,$type='movie'){
   if(!is_array($m)||cbml_get($m,'type')!==$type||($year&&abs((int)cbml_get($m,'year')-$year)>1))return array();

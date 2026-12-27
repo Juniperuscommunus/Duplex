@@ -67,7 +67,16 @@ class CbmlA2SeriesSource {
    if($number===0)$s['title']='Спецвыпуски';
    elseif(preg_match('/^(?:Season|Сезон)\s*\d+$/iu',$s['title']))$s['title']='Сезон '.$number;
    if($s['episodes'])$out[]=$s;
-  }return $out;
+  }return self::seasonPosters($out,self::image(array(cbml_get(cbml_get($ns,1,array()),'imgPoster'),cbml_get(cbml_get($agg,1,array()),'imgPoster'),cbml_get(cbml_get($seasons,1,array()),'poster'),cbml_get(cbml_get($ks,1,array()),'posterUrlPreview'),cbml_get(cbml_get($ks,1,array()),'posterUrl')),true));
+ }
+ static function seasonPosters($seasons,$first=''){
+  foreach($seasons as$s)if((int)cbml_get($s,'number',-1)===1&&!empty($s['poster'])){$first=$s['poster'];break;}
+  if($first)foreach($seasons as&$s)if(empty($s['poster']))$s['poster']=$first;unset($s);return $seasons;
+ }
+ static function supplement($native,$extra){
+  if(!is_array($native))return $native!==''&&$native!==null?$native:$extra;
+  foreach($extra as$k=>$v){if($k==='episodes'){$known=self::byNumber(cbml_get($native,$k,array()));foreach($v as$ep){$n=$ep['number'];$known[$n]=self::supplement(cbml_get($known,$n,array()),$ep);}$native[$k]=array_values($known);}
+   elseif(is_array($v))$native[$k]=self::supplement(cbml_get($native,$k,array()),$v);elseif(!isset($native[$k])||$native[$k]===''||$native[$k]===null)$native[$k]=$v;}return $native;
  }
 }
 class CbmlA2Series extends CbmlA2 {
@@ -95,7 +104,7 @@ class CbmlA2Series extends CbmlA2 {
   $d['description']=CbmlA2SeriesSource::first(array(cbml_get($d,'description'),CbmlA2SeriesSource::local(cbml_get($raw,'description'),'ru'),cbml_get($record,'description'),cbml_get($raw,'description')));
   if(empty($d['poster']))$d['poster']=CbmlA2SeriesSource::image(array(cbml_get($raw,'imgPoster'),cbml_get($record,'posterUrl')),true);
   $official=DuplexTmdb::seasons($this->data,$seed,$d,false);
-  if(!empty($official['seasons'])){$known=CbmlA2SeriesSource::byNumber(cbml_get($raw,'seasons',array()));foreach($official['seasons']as$s)$known[$s['number']]=array_merge(cbml_get($known,$s['number'],array()),$s);$raw['seasons']=array_values($known);}
+  if(!empty($official['seasons'])){$known=CbmlA2SeriesSource::byNumber(cbml_get($raw,'seasons',array()));foreach($official['seasons']as$s)$known[$s['number']]=CbmlA2SeriesSource::supplement(cbml_get($known,$s['number'],array()),$s);$raw['seasons']=array_values($known);}
   $seasons=CbmlA2SeriesSource::merge($d,$raw,$kp);
   if($base===null)$base=rtrim(getenv('FS_PREFIX'),'/');$native=$online?CbmlNative::open($base,substr(basename($this->data),0,12),$d,$nativeMeta):cbml_open($this->url,$d['name']);
   $result=parent::prepare($d,$meta,$catalog,$native,true,$online,$store);
@@ -103,7 +112,7 @@ class CbmlA2Series extends CbmlA2 {
   if(!empty($this->card['directors'])){$headerNames=array();foreach(array_slice($this->card['directors'],0,3) as $p)$headerNames[]=$p[0];$this->card['director']=implode(', ',$headerNames);}
   $logo=CbmlA2SeriesSource::image(array(cbml_get(cbml_get($raw,'imgLogo',array()),'ru','')));
   if($logo){$local=CbmlA2Source::cachedLogo($this->data,$logo,1400,false);$this->card['logo']=$local!==''?$local:$logo;}
-  $this->card['similar']=$this->relatedSeries($catalog,$d);
+  $related=DuplexNative::recommendations($raw);if($related)$this->card['similar']=$related;
   $this->card=CbmlA2Editor::apply($this,$this->card);if($store)CbmlStore::write($this->path,$this->card);return $result;
  }
  function relatedSeries($catalog,$d){
@@ -113,7 +122,7 @@ class CbmlA2Series extends CbmlA2 {
    foreach($g['items'] as $id){if((string)$id===$this->cid)continue;$scores[$id]=cbml_get($scores,$id,0)+100;}}
   arsort($scores);$out=array();foreach($scores as $id=>$score){$item=cbml_get($catalog['items'],$id,array());if(empty($item['poster']))continue;$out[]=array(CbmlMetadata::cleanTitle($item['name']),$item['poster'],(string)$id);if(count($out)>=10)break;}return $out;
  }
- function seasons(){return cbml_get($this->card,'seasons',array());}
+ function seasons(){return CbmlA2SeriesSource::seasonPosters(cbml_get($this->card,'seasons',array()));}
  function seasonData($index=null){$s=$this->seasons();return cbml_get($s,$index===null?$this->seasonIndex:$index,array());}
  function episodes(){return cbml_get($this->seasonData(),'episodes',array());}
  function rowCounts(){return array(8,count(cbml_get($this->card,'cast',array())),count($this->seasons())>1?count($this->seasons()):0,count($this->episodes()),count(cbml_get($this->card,'similar',array())),count($this->reviews()),min(7,count($this->facts())));}

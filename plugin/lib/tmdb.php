@@ -91,9 +91,9 @@ class DuplexTmdb {
         foreach(array('overview'=>'description','runtime'=>'duration')as$from=>$to)if(!empty($r[$from]))$meta[$to]=$to==='description'?array('ru'=>$r[$from]):$r[$from];
         if(!empty($r['genres'])){$meta['genres']=array();foreach($r['genres']as$g)$meta['genres'][]=$g['name'];}
         $meta['people']=self::people($dir,$r,cbml_get($native,'people',array()));
-        $bg=self::image(cbml_get($r,'backdrop_path',''),'w1280');if($bg)$meta['imgBackdrops']=array_values(array_unique(array_merge(array($bg),cbml_get($native,'imgBackdrops',array()))));
-        $logos=cbml_get(cbml_get($r,'images',array()),'logos',array());foreach($logos as$l)if(cbml_get($l,'iso_639_1')==='ru'){$meta['imgLogo']['ru']=self::image($l['file_path'],'w500');break;}
-        $poster=self::image(cbml_get($r,'poster_path',''),'w342');if($poster)$meta['imgPoster']['ru']=$poster;
+        $bg=self::image(cbml_get($r,'backdrop_path',''),'w1280');if($bg)$meta['imgBackdrops']=array_values(array_unique(array_merge(cbml_get($native,'imgBackdrops',array()),array($bg))));
+        $logos=cbml_get(cbml_get($r,'images',array()),'logos',array());foreach($logos as$l)if(empty($meta['imgLogo']['ru'])&&cbml_get($l,'iso_639_1')==='ru'){$meta['imgLogo']['ru']=self::image($l['file_path'],'w500');break;}
+        $poster=self::image(cbml_get($r,'poster_path',''),'w342');if($poster&&empty($meta['imgPoster']['ru']))$meta['imgPoster']['ru']=$poster;
         $meta['tmdb_details']=$r;return $meta;
     }
     static function enrichCard($dir,$card){

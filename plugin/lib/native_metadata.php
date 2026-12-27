@@ -10,12 +10,14 @@ class DuplexMetadata extends CbmlMetadata {
             $local=CbmlStore::read($this->baseDir.'/flashdata/custom_mdb/user_movie/'.$entry['mid'].'.json');$r=cbml_get($local,'result',array());
             return cbml_get($r,'id')===$entry['mid']?$r:array();
         }
+        $native=DuplexNative::cachedDocument($entry['mid']);
+        if($native&&(!$online||!CbmlMetadata::isSeries($d)||!empty($native['seasons'])))return $native;
         $p=$this->rawPath($d);$c=CbmlStore::read($p);if(!$online||cbml_get($c,'until',0)>time())return cbml_get($c,'value',array());
         $e=DuplexNative::entry($d['id']);$r=CbmlA2Source::mdb('movie',$e['mid'],array('movieAnswerType'=>CbmlMetadata::isSeries($d)?'full_with_episodes_with_recommendations':'full_with_recommendations','lang'=>'ru'));
         if(!is_array($r)||cbml_get($r,'id')!==$e['mid'])return cbml_get($c,'value',array());
         CbmlStore::write($p,array('until'=>time()+86400,'value'=>$r));return $r;
     }
-    function cached($d){$e=DuplexNative::entry($d['id']);$raw=$this->raw($d,false);$meta=$raw?array_merge(cbml_get($e,'meta',array()),self::sanitize($raw)):cbml_get($e,'meta',array());foreach(parent::cached($d)as$k=>$v)if($v)$meta[$k]=$v;return $meta;}
+    function cached($d){$e=DuplexNative::entry($d['id']);$raw=$this->raw($d,false);$meta=$raw?array_merge(cbml_get($e,'meta',array()),self::sanitize($raw)):cbml_get($e,'meta',array());foreach(parent::cached($d)as$k=>$v)if($v)$meta[$k]=$v;if($this->nativeSeasons($d))foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(!empty($raw[$k]))$meta[$k]=$raw[$k];return $meta;}
     function get($d){
         if(!$this->nativeSeasons($d)){$meta=$this->cached($d);foreach(parent::get($d)as$k=>$v)if($v)$meta[$k]=$v;return $meta;}
         $raw=$this->raw($d,true);return $raw?array_merge($this->cached($d),self::sanitize($raw)):$this->cached($d);

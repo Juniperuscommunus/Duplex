@@ -67,6 +67,23 @@ class DuplexNative {
         if(empty($out['dv_profile'])&&preg_match('~(?:dvhe|dvh1)[.]0?([1-9]|10)[.]|(?:DOLBY[ -]?VISION|DOVI|DV)[ _-]*(?:PROFILE|PROFIL|P|ПРОФИЛЬ)[ .:_-]*0?([1-9]|10)\b~iu',$t,$m))$out['dv_profile']=(int)(!empty($m[1])?$m[1]:$m[2]);
         return $out;
     }
+    static function cachedDocument($mid){
+        if(!preg_match('/^[a-f0-9]{24}$/D',(string)$mid))return array();
+        $p=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/dunemdb_cache/movies/'.$mid.'.json';
+        $doc=CbmlStore::read($p);$r=cbml_get($doc,'result',array());if(cbml_get($r,'id')!==$mid)return array();
+        $override=CbmlStore::read(rtrim(getenv('FS_PREFIX'),'/').'/flashdata/custom_mdb/override/'.$mid.'.json');$custom=cbml_get($override,'result',array());
+        if(cbml_get($custom,'id')===$mid)foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(array_key_exists($k,$custom))$r[$k]=$custom[$k];return $r;
+    }
+    static function recommendations($raw){
+        $out=array();$seen=array();self::beginIndexBatch();
+        try{foreach((array)cbml_get($raw,'recommendations',array())as$m){
+            $mid=(string)cbml_get($m,'id','');if(!preg_match('/^[a-f0-9]{24}$/D',$mid)||isset($seen[$mid]))continue;
+            $name=a2_local(cbml_get($m,'title',''));$poster=CbmlA2SeriesSource::image(array(cbml_get($m,'imgPoster')),true);if(!$name)continue;$seen[$mid]=true;
+            $i=self::index();$cid=cbml_get(cbml_get($i,'ids',array()),$mid);$prior=$cid?self::entry($cid):null;
+            if(!$prior){$seed=array('name'=>$name,'poster'=>$poster,'year'=>(int)cbml_get($m,'year',0),'tab'=>cbml_get($m,'type')==='series'?'series':'movies','genres'=>array());$meta=CbmlMetadata::sanitize($m);$cid=self::remember($mid,self::movieURL($mid),$seed,$meta);}
+            $out[]=array($name,$poster,$cid);if(count($out)>=10)break;
+        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}return $out;
+    }
     static function record($movie,$url=null){
         $mid=(string)self::get($movie,'id');if(!$mid)throw new Exception('NATIVE_MISSING');
         $ext=self::get($movie,'ext');$series=(bool)self::get($movie,'series_type',false);
@@ -90,6 +107,10 @@ class DuplexNative {
             $d['seasons'][]=$row;
         }$meta['seasons']=$d['seasons'];$meta['type']='series';}
         $d['country']=self::text($d['country']);foreach($d['genres']as&$g)$g=self::text($g);unset($g);$d['genres']=array_values(array_filter($d['genres']));
+        /* The native disk cache has graphics before a card has ever been opened. */
+        $full=self::cachedDocument($mid);
+        foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(!empty($full[$k]))$meta[$k]=$full[$k];
+        if(empty($d['poster'])&&!empty($full['imgPoster']))$d['poster']=a2_local($full['imgPoster']);
         $cid=self::remember($mid,$url?$url:self::movieURL($mid),$d,$meta);$d['id']=$cid;return array($d,$meta);
     }
     static function applyTechnical($a,$d){
@@ -105,7 +126,7 @@ class DuplexNative {
         $cache=DunemdbCache::get_instance();$out=array();$conn=self::get($movie,'conn');
         self::beginIndexBatch();try{foreach(array_slice((array)self::get($conn,'similar_movie_ids',array()),0,10)as$mid){
             $m=self::get($cache->movie_by_id,$mid);if(!$m)continue;list($d,$meta)=self::record($m);$out[]=array($d['name'],$d['poster'],$d['id']);
-        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}if($out)$a->card['similar']=$out;
+        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}if(!$out)$out=self::recommendations(self::cachedDocument($a->mid));if($out)$a->card['similar']=$out;
     }
     static function url($cid){$e=self::entry($cid);if(!$e||empty($e['url']))throw new Exception('NATIVE_MISSING');return $e['url'];}
     static function play($a,$season=-1,$episode=-1){return cbml_input('native_play',array('movie_id'=>$a->cid,'season'=>(int)$season,'episode'=>(int)$episode));}

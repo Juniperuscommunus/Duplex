@@ -21,3 +21,5 @@
 * TMDb: This product uses the TMDB API but is not endorsed or certified by TMDB.
   Общий ключ чтения приложения включён по прямому разрешению владельца для некоммерческого использования. Условия API TMDb действуют отдельно от MIT на код: <https://developer.themoviedb.org/docs/faq>.
 * `plugin/a2/tmdb.png`: утверждённый логотип TMDb, raster derivative of the blue_square_2 logo by Travis Bell; CC BY-SA 4.0, подробности и ссылки в `plugin/licenses/TMDB_LOGO.txt`. Лицензия MIT на код не заменяет лицензию этого изображения и права на товарный знак.
+
+Автор Меланжа — [a1d4r](https://forum.hdtv.ru/index.php?showuser=159671). Сценарий ввода ключа с телефона в Дуплексе сделан по образцу настроек Меланжа; реализация и используемая библиотека QR-кода указаны в README.
