@@ -22,6 +22,12 @@ DuplexFolderLinks::sync($p);verify104(file_get_contents($config)===$cfg&&file_ge
 $open=DuplexFolderLinks::open($p,'2');$url=json_decode($open['data']['media_url'],true);
 verify104($open['plugin_name']==='shell_ext'&&$url['screen_id']==='genre_movies'&&$url['genre_id']==='__all_genres__'&&$url['filter']==='folder'&&(string)$url['folder_id']==='2'&&$url['series']===-1&&$open['data']['keep_osd_context']===false,'folder opens a scoped movie range rather than the global history and new-release rows');
 $files=DuplexFolderLinks::open($p,'2',true);verify104($files['plugin_name']==='shell_ext'&&$files['params']['control_id']==='linked_files','native file-browser fallback stays available');
+class FolderRange104 {public $resets=0;function reset_list_cache(){$this->resets++;}}
+$range=new FolderRange104();DuplexFolderLinks::prepareRange($base,$open['data']['media_url'],$range);
+$otherFolder=DuplexFolderLinks::open($p,'1');DuplexFolderLinks::prepareRange($base,$otherFolder['data']['media_url'],$range);
+verify104($range->resets===2,'successive linked-folder opens reset the native ID range instead of reusing the previous folder');
+foreach(array(array('screen_id'=>'tv','filter'=>'folder','folder_id'=>'2'),array('screen_id'=>'genre_movies','filter'=>'all','folder_id'=>'2'),array('screen_id'=>'genre_movies','filter'=>'folder','folder_id'=>'99'))as$foreign)DuplexFolderLinks::prepareRange($base,json_encode($foreign),$range);
+verify104($range->resets===2,'unrelated folders, global catalogs and TV retain their native cache behavior');
 verify104(DuplexFolderLinks::context($open['data']['media_url'],'section:sources')&&!DuplexFolderLinks::context($open['data']['media_url'],'plugin:shell_ext:tv'),'folder title polling is allowed in Sources and remains excluded from TV');
 /* A normal update replaces the manifest before the plugin's update callback. */
 file_put_contents($own.'/dune_plugin.xml',$originalManifest);DuplexFolderLinks::sync($p);verify104(strpos(file_get_contents($own.'/dune_plugin.xml'),'linked_folder_2')!==false,'reinstallation recreates replacements without losing original visibility state');

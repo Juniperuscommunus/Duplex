@@ -77,6 +77,11 @@ class DuplexFolderLinks {
         $u=json_decode($parent,true);$id=duplex_get($u,'folder_id');if(duplex_get($u,'filter')!=='folder'||!self::entry(rtrim(getenv('FS_PREFIX'),'/'),$id))return false;
         return in_array($root,array('','sources','root:sources','section:sources','root://sources'),true)||$root==='plugin:duplex:linked_folder_'.$id;
     }
+    static function prepareRange($base,$url,$screen){
+        $u=json_decode($url,true);
+        if(duplex_get($u,'screen_id')==='genre_movies'&&duplex_get($u,'filter')==='folder'&&self::entry($base,duplex_get($u,'folder_id'))&&is_callable(array($screen,'reset_list_cache')))
+            $screen->reset_list_cache();
+    }
     static function open($p,$id,$files=false){
         $r=self::entry($p->base,$id);$s=DuplexStore::read($p->data.'/state.json',array());if(!$r||empty($s['enabled']))return cbml_message('Перезапустите интерфейс после изменения настроек Дуплекса.');
         if($files){$a=cbml_input('linked_files',array('folder_id'=>$r['folder_id']));$a['plugin_name']='shell_ext';return $a;}

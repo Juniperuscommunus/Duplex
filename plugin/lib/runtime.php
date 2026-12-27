@@ -43,6 +43,10 @@ class DuplexShellPlugin extends MainPlugin {
         if(HD::get($u,'screen_id')==='movie'&&!HD::get($u,'duplex_stock',false)){
             try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){$code=preg_match('/^[A-Z_]+$/D',$e->getMessage())?$e->getMessage():'CARD_ERROR';DuplexStore::write(DuplexNative::data().'/last-card-error.json',array('code'=>$code,'file'=>basename($e->getFile()),'line'=>$e->getLine(),'at'=>time()));hd_print('Duplex: native card fallback '.$code);}
         }
+        /* Direct Sources entries bypass the native genre-enter cache reset.
+           Rebuild only this indexed folder's ID range; image caches stay warm. */
+        if(HD::get($u,'screen_id')==='genre_movies'&&HD::get($u,'filter')==='folder')
+            DuplexFolderLinks::prepareRange(rtrim(getenv('FS_PREFIX'),'/'),$url,$this->get_screen_by_url($u));
         $v=parent::get_folder_view_v2($url,$sel,$cookies);
         return DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;
     }
