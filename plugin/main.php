@@ -19,9 +19,9 @@ class DuplexFw extends DunePluginFw {
         $status=$enabled&&$current?'включён':'выключен';
         if($enabled&&!$active)$status.=' — требуется перезапуск интерфейса';
         $key=CbmlA2Extra::storedKey($p->data.'/a2/settings');
-        $tmdb=DuplexTmdb::key($p->data.'/a2/settings');$kpOn=DuplexSources::kinopoisk($p->data.'/a2/settings');
+        $kpOn=DuplexSources::kinopoisk($p->data.'/a2/settings');
         $defs=array(cbml_label('Дуплекс '.$this->version().' — '.$status),
-            cbml_label('Ключи: Кинопоиск — '.($key!==''?'есть':'нет').'; TMDb — '.($tmdb!==''?'есть':'нет')),
+            cbml_label('Ключ Кинопоиска — '.($key!==''?'есть':'нет')),
             cbml_button('about','Информация',cbml_input('about')),
             cbml_button('kinopoisk','Ключ Кинопоиска: '.($key!==''?'сохранён':'не введён').' · источник '.($kpOn?'включён':'выключен'),cbml_input('kinopoisk')),
             cbml_button($enabled&&$current?'disable':'enable',$enabled&&$current?'Выключить Дуплекс':'Включить Дуплекс',cbml_input($enabled&&$current?'disable':'enable')),
@@ -41,6 +41,7 @@ class DuplexFw extends DunePluginFw {
     function about(){return cbml_open('duplex_info:about','О Дуплексе');}
     function input($in){
         $p=$this->paths();$id=cbml_get($in,'control_id','');
+        if($id==='linked_folder'||$id==='linked_files')return DuplexFolderLinks::open($p,cbml_get($in,'folder_id',''),$id==='linked_files');
         if($id==='about')return $this->about();
         if($id==='kinopoisk')return $this->kinopoisk();
         if($id==='info_scroll')return DuplexInfo::scroll((int)cbml_get($in,'offset',0),(int)cbml_get($in,'previous',0));
@@ -57,7 +58,7 @@ class DuplexFw extends DunePluginFw {
         if($id==='reset'){DuplexPatcher::reset($p);return $this->restartPrompt('Дуплекс очищен, штатные файлы используются из текущей прошивки. Перезапустите интерфейс; затем можно удалить плагин обычным способом.');}
         if($id==='restart'){
             $s=DuplexStore::read($p->data.'/state.json',array());
-            if(!empty($s['enabled'])){if(!DuplexPatcher::current($p))DuplexPatcher::enable($p);DuplexRegistration::park($p);}
+            if(!empty($s['enabled'])){if(!DuplexPatcher::current($p))DuplexPatcher::enable($p);DuplexFolderLinks::sync($p);DuplexRegistration::park($p);}
             return cbml_action('restart',array('reboot'=>false));
         }
         if($id==='uninstall'){DuplexPatcher::reset($p);return null;}

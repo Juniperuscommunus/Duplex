@@ -1,6 +1,7 @@
 <?php
 require_once dirname(__FILE__).'/storage.php';
 require_once dirname(__FILE__).'/registration.php';
+require_once dirname(__FILE__).'/folder_links.php';
 class DuplexPatcher {
     const ABI=1;
     static function replaceOnce($s,$old,$new){if(substr_count($s,$old)!==1)throw new Exception('Структура текущего shell_ext пока не поддерживается.');return str_replace($old,$new,$s);}
@@ -77,6 +78,7 @@ class DuplexPatcher {
     static function recover($p){
         $j=DuplexStore::read($p->data.'/transaction.json');if(!$j)return;
         $s=DuplexStore::read($p->data.'/state.json',array());$s['enabled']=false;DuplexStore::write($p->data.'/state.json',$s);
+        DuplexFolderLinks::restore($p);
         foreach(array('stage','old')as$k){$name=duplex_get($j,$k,'');if($name&&preg_match('/^(?:stage|old)-[a-f0-9]{40}$/D',$name)&&is_dir($p->data.'/'.$name))self::removeOwned($p->data.'/'.$name);}
         @unlink($p->data.'/transaction.json');
     }
@@ -101,6 +103,7 @@ class DuplexPatcher {
             unset($state['error']);$state['enabled']=true;$state['integration']=$id;$state['firmware']=$m['firmware'];$state['pending_restart']=true;
             DuplexStore::write($p->data.'/state.json',$state);
             self::prepareMovieGeometry($p,true);
+            DuplexFolderLinks::sync($p);
             /* A cleanup failure must never roll a committed working pair back to a half-removed pair. */
             if($moved){try{self::removeOwned($old);}catch(Exception $cleanup){self::unlock($lock);return $state;}}
             @unlink($p->data.'/transaction.json');self::unlock($lock);return $state;
@@ -167,6 +170,7 @@ class DuplexPatcher {
     static function disable($p){
         $lock=self::lock($p);
         try{
+            DuplexFolderLinks::restore($p);
             self::recover($p);if(file_exists($p->overlay)||is_link($p->overlay))self::inspectOwned($p->overlay);
             $s=DuplexStore::read($p->data.'/state.json',array());$s['enabled']=false;$s['pending_restart']=true;DuplexStore::write($p->data.'/state.json',$s);
             if(is_dir($p->overlay)){

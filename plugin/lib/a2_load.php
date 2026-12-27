@@ -27,7 +27,7 @@ class CbmlA2Load {
   }
   $native=array();$nativePath=$base.'/flashdata/custom_mdb/user_movie/'.$a->mid.'.json';
   if(!is_file($nativePath)){$minimal=$d;if($series&&!isset($minimal['seasons']))$minimal['seasons']=array();$native=self::prefix(CbmlNative::open($base,$scope,$minimal,$meta));}
-  CbmlA2Prefetch::start($a);$s=self::status($a);
+  CbmlA2Prefetch::start($a);CbmlA2Banner::schedule($data,$scope,$d,$meta);$s=self::status($a);
   if(cbml_get($s,'version')===self::VERSION&&cbml_get($s,'configuration')===self::configuration($a->data)&&cbml_get($s,'until',0)>time()&&in_array(cbml_get($s,'stage'),array('done','error'),true))return self::chain(array_merge($native,array(cbml_open($url,$d['name']))));
   $active=CbmlStore::read($a->data.'/.active19');$same=cbml_get($active,'id')===$id&&self::pending($a)&&cbml_get($active,'job')===cbml_get($s,'job');
   if(!$same){

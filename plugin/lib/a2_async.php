@@ -2,6 +2,27 @@
 require_once dirname(__FILE__).'/native_metadata.php';
 /* Detached enrichment shares the card cache with ribbons; UI never waits for it. */
 class CbmlA2Banner {
+ static function leaseLive($dir,$role){
+  $s=CbmlStore::read($dir.'/.'.$role.'-running104');$pid=(int)cbml_get($s,'pid',0);
+  return cbml_get($s,'until',0)>time()&&$pid>0&&is_dir('/proc/'.$pid);
+ }
+ static function lease($dir,$role,$running=false){CbmlStore::write($dir.'/.'.$role.'-running104',array('pid'=>getmypid(),'until'=>time()+($running?65:3)));}
+ static function release($dir,$role){$p=$dir.'/.'.$role.'-running104';$s=CbmlStore::read($p);if((int)cbml_get($s,'pid')===getmypid())CbmlStore::write($p,array('until'=>0));}
+ static function nativeMetadata($base,$data,$d,$meta,$online=false){
+  $entry=DuplexNative::entry($d['id']);if(!$entry)return $meta;$m=new DuplexMetadata($base,$data);$cached=$m->cached($d);
+  $out=array_merge($cached,$meta);foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(!empty($cached[$k]))$out[$k]=$cached[$k];
+  if($online&&!CbmlPreview::seriesLogo($out)&&preg_match('/^[a-f0-9]{24}$/D',cbml_get($entry,'mid',''))){
+   $raw=$m->raw($d,true);if($raw){$out=array_merge($out,CbmlMetadata::sanitize($raw));}
+  }return $out;
+ }
+ static function primeNative($base,$data,$scope,$d,$meta,$online=false){
+  $meta=self::nativeMetadata($base,$data,$d,$meta,$online);$logo=CbmlPreview::seriesLogo($meta);if(!$logo)return $meta;
+  $dir=$data.'/a2/'.$scope;$local=CbmlA2Source::cachedLogo($dir,$logo,1800,true);$path=$dir.'/'.$d['id'].'.json';
+  $card=CbmlStore::read($path);$fresh=!$card;if(!$card){$a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);$a->buildCard($d,$meta,null,true,false);$card=$a->card;}
+  /* Publish the Dune title before any provider lookup or unrelated backdrop. */
+  $card['logo']=$local?$local:$logo;self::mergeNeighborHeader($path,$fresh?$card:array('logo'=>$card['logo']));
+  return $meta;
+ }
  static function mergeNeighborHeader($path,$card){
   $current=CbmlStore::read($path);if(!$current){unset($card['_revision']);$card['_revision']=sha1(json_encode($card));CbmlStore::write($path,$card);return;}
   $changed=false;foreach(array('logo','director','directors','writers','ratings','names','sources')as$k)if(!empty($card[$k])){
@@ -13,25 +34,28 @@ class CbmlA2Banner {
  static function neighborsSchedule($data,$scope,$queue){
   if(!$queue)return;$dir=$data.'/a2/'.$scope;$token=substr(sha1(json_encode($queue)),0,20);
   CbmlStore::write($dir.'/.neighbors100',array('token'=>$token,'queue'=>$queue,'at'=>microtime(true)));
-  $s=CbmlStore::read($dir.'/.neighbors-running103');if(cbml_get($s,'until',0)>time())return;
-  CbmlStore::write($dir.'/.neighbors-running103',array('until'=>time()+65));CbmlA2Load::spawn($dir.'/'.$queue[0]['d']['id'].'.json','neighbors',$token);
+  if(self::leaseLive($dir,'neighbors'))return;
+  self::lease($dir,'neighbors');CbmlA2Load::spawn($dir.'/'.$queue[0]['d']['id'].'.json','neighbors',$token);
  }
  static function neighborsRun($base,$data,$scope){
   $dir=$data.'/a2/'.$scope;$lock=@fopen($dir.'/.neighbors100.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);return;}
-  $deadline=microtime(true)+45;$last='';
+  self::lease($dir,'neighbors',true);$deadline=microtime(true)+45;$last='';
   do{usleep(450000);$s=CbmlStore::read($dir.'/.neighbors100');if(!$s||$s['token']===$last||CbmlA2Prefetch::playing())break;if(microtime(true)-$s['at']<.35)continue;$last=$s['token'];
+   /* All cached Dune titles in the queue get their turn before TMDb/KP. */
+   foreach($s['queue']as$item){$live=CbmlStore::read($dir.'/.neighbors100');if(cbml_get($live,'token')!==$last||microtime(true)>$deadline||CbmlA2Prefetch::playing())break;self::primeNative($base,$data,$scope,$item['d'],cbml_get($item,'meta',array()),false);}
    foreach($s['queue']as$item){$live=CbmlStore::read($dir.'/.neighbors100');if(cbml_get($live,'token')!==$last||microtime(true)>$deadline||CbmlA2Prefetch::playing())break;
-    $d=$item['d'];$path=$dir.'/'.$d['id'].'.json';$old=CbmlStore::read($path.'.neighbor100');if(cbml_get($old,'version')===4&&cbml_get($old,'until',0)>time())continue;
-    $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);$meta=cbml_get($item,'meta',array());
+    $d=$item['d'];$path=$dir.'/'.$d['id'].'.json';$old=CbmlStore::read($path.'.neighbor100');if(cbml_get($old,'version')===5&&cbml_get($old,'until',0)>time())continue;
+    $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);$meta=self::primeNative($base,$data,$scope,$d,cbml_get($item,'meta',array()),true);
     $seed=array('name'=>$d['name'],'year'=>cbml_get($d,'year',0),'sources'=>cbml_get($meta,'sources',array()),'is_series'=>CbmlMetadata::isSeries($d));
     if(DuplexTmdb::key($dir)){$meta=DuplexTmdb::metadata($dir,$seed,$meta,true);$nativeLogo=CbmlPreview::seriesLogo($meta);if($nativeLogo)CbmlA2Source::cachedLogo($dir,$nativeLogo,1800,true);}
     $art=CbmlA2Source::artwork($dir,array_merge($meta,array('type'=>CbmlMetadata::isSeries($d)?'series':'movie')),(int)cbml_get($d,'year',0),1800,true);$logo=cbml_get($art,'logo','');if($logo)CbmlA2Source::cachedLogo($dir,$logo,1800,true);
     $a->buildCard($d,$meta,null,true,false);$a->card['is_series']=CbmlMetadata::isSeries($d);
     self::mergeNeighborHeader($path,$a->card);
-    CbmlStore::write($path.'.neighbor100',array('version'=>4,'until'=>time()+600));
+    CbmlStore::write($path.'.neighbor100',array('version'=>5,'until'=>time()+600));
    }
   }while(microtime(true)<$deadline);
-  CbmlStore::write($dir.'/.neighbors-running103',array('until'=>0));flock($lock,LOCK_UN);fclose($lock);
+  self::release($dir,'neighbors');flock($lock,LOCK_UN);fclose($lock);
+  $next=CbmlStore::read($dir.'/.neighbors100');if($next&&cbml_get($next,'token')!==$last)self::neighborsSchedule($data,$scope,$next['queue']);
  }
  static function schedule($data,$scope,$d,$meta){
   $dir=$data.'/a2/'.$scope;$id=(string)$d['id'];$state=CbmlStore::read($dir.'/.banner21');
@@ -39,36 +63,45 @@ class CbmlA2Banner {
   $thin=array();foreach(array('id','name','original_name','year','tab','poster','description','time','genres','country','director','actors','age','studio','rating','logo','files') as $field)if(isset($d[$field]))$thin[$field]=$d[$field];
   if(CbmlMetadata::isSeries($d)){$thin['tab']='series';if(isset($d['seasons'])){$thin['seasons']=array();foreach($d['seasons'] as $season){$episodes=array();foreach(cbml_get($season,'series',cbml_get($season,'episodes',array())) as $episode)$episodes[]=array('number'=>cbml_get($episode,'number',0));$thin['seasons'][]=array('number'=>cbml_get($season,'number',0),'series'=>$episodes);}}}
   $next=array('id'=>$id,'job'=>$job,'d'=>$thin,'meta'=>$meta,'at'=>cbml_get($state,'job')===$job?cbml_get($state,'at',microtime(true)):microtime(true));if($next!==$state)CbmlStore::write($dir.'/.banner21',$next);
-  $art=CbmlStore::read($dir.'/'.$id.'.json.artwork103');$ar=CbmlStore::read($dir.'/.artwork-running103');if(cbml_get($art,'until',0)<time()&&cbml_get($ar,'until',0)<time()){CbmlStore::write($dir.'/.artwork-running103',array('until'=>time()+65));CbmlA2Load::spawn($dir.'/'.$id.'.json','artwork',$job);}
+  $art=CbmlStore::read($dir.'/'.$id.'.json.artwork104');$hint=CbmlPreview::seriesLogo($meta);if((cbml_get($art,'until',0)<time()||cbml_get($art,'hint','')!==$hint)&&!self::leaseLive($dir,'artwork')){self::lease($dir,'artwork');CbmlA2Load::spawn($dir.'/'.$id.'.json','artwork',$job);}
   $done=CbmlStore::read($dir.'/'.$id.'.json.banner21');
-  if(cbml_get($done,'version')===4&&cbml_get($done,'until',0)>time())return;
-  $running=CbmlStore::read($dir.'/.banner-running103');if(cbml_get($running,'until',0)>time())return;
-  CbmlStore::write($dir.'/.banner-running103',array('until'=>time()+65));
+  if(cbml_get($done,'version')===5&&cbml_get($done,'until',0)>time())return;
+  if(self::leaseLive($dir,'banner'))return;
+  self::lease($dir,'banner');
   CbmlA2Load::spawn($dir.'/'.$id.'.json','banner',$job);
  }
  static function artworkRun($data,$scope){
   $dir=$data.'/a2/'.$scope;$lock=@fopen($dir.'/.artwork103.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);return;}
-  $deadline=microtime(true)+50;$last='';
-  do{usleep(550000);$s=CbmlStore::read($dir.'/.banner21');if(!$s||$s['job']===$last)break;if(microtime(true)-$s['at']<.45)continue;$last=$s['job'];
-   $path=$dir.'/'.$s['id'].'.json';$old=CbmlStore::read($path.'.artwork103');if(cbml_get($old,'until',0)>time())continue;
-   $card=CbmlStore::read($path);$meta=cbml_get($s,'meta',array());$meta['sources']=array_merge(cbml_get($meta,'sources',array()),cbml_get($card,'sources',array()));$meta['type']=CbmlMetadata::isSeries($s['d'])?'series':'movie';
-   $art=CbmlA2Source::artwork($dir,$meta,(int)cbml_get($s['d'],'year',0),6500,true);$logo=cbml_get($art,'logo','');$local=$logo?CbmlA2Source::cachedLogo($dir,$logo,2500,true):'';
-   if($local){$card=CbmlStore::read($path);if(is_array($card)){$card['logo']=$local;$card['_revision']=sha1(json_encode($card));CbmlStore::write($path,$card);}}
-   CbmlStore::write($path.'.artwork103',array('until'=>time()+($local?604800:45),'logo'=>(bool)$local));
+  self::lease($dir,'artwork',true);$deadline=microtime(true)+50;$last='';
+  do{usleep(250000);$s=CbmlStore::read($dir.'/.banner21');if(!$s||$s['job']===$last)break;if(microtime(true)-$s['at']<.2)continue;$last=$s['job'];
+   $path=$dir.'/'.$s['id'].'.json';$hint=CbmlPreview::seriesLogo(cbml_get($s,'meta',array()));$old=CbmlStore::read($path.'.artwork104');if(cbml_get($old,'until',0)>time()&&cbml_get($old,'hint','')===$hint)continue;
+   try{
+    $meta=self::primeNative(rtrim(getenv('FS_PREFIX'),'/'),$data,$scope,$s['d'],cbml_get($s,'meta',array()),true);
+    $logo=CbmlPreview::seriesLogo($meta);$provider=$logo?'dune':'';
+    if(!$logo){
+     $seed=array('name'=>$s['d']['name'],'year'=>cbml_get($s['d'],'year',0),'sources'=>cbml_get($meta,'sources',array()),'is_series'=>CbmlMetadata::isSeries($s['d']));
+     if(DuplexTmdb::key($dir)){$meta=DuplexTmdb::metadata($dir,$seed,$meta,true);$logo=CbmlPreview::seriesLogo($meta);if($logo)$provider='tmdb';}
+     if(!$logo){$film=CbmlA2Extra::record($dir,$seed,true);$logo=CbmlMetadata::url(cbml_get($film,'logoUrl',''));if($logo)$provider='kinopoisk';}
+    }
+    $local=$logo?CbmlA2Source::cachedLogo($dir,$logo,1800,true):'';
+    if($local)self::mergeNeighborHeader($path,array('logo'=>$local));
+    CbmlStore::write($path.'.artwork104',array('until'=>time()+($local?604800:15),'hint'=>$hint,'logo'=>(bool)$local,'provider'=>$provider));
+   }catch(Exception $e){CbmlStore::write($path.'.artwork104',array('until'=>time()+15,'hint'=>$hint));}
   }while(microtime(true)<$deadline);
-  CbmlStore::write($dir.'/.artwork-running103',array('until'=>0));flock($lock,LOCK_UN);fclose($lock);
+  self::release($dir,'artwork');flock($lock,LOCK_UN);fclose($lock);
+  $next=CbmlStore::read($dir.'/.banner21');if($next&&cbml_get($next,'job')!==$last)self::schedule($data,$scope,$next['d'],cbml_get($next,'meta',array()));
  }
  static function behaviour($poll){
   return a2_action('change_behaviour',array('actions'=>array('key_enter'=>cbml_input('selected'),'key_play'=>cbml_input('selected'),'plugin_rows_info_update'=>cbml_input('rows_info'),'key_popup_menu'=>cbml_input('service_popup'),'key_setup'=>cbml_input('settings'),'timer'=>cbml_input('banner_tick')),'timer'=>$poll?array('delay_ms'=>1200):null));
  }
  static function run($base,$data,$api){
   $dir=$data.'/a2/'.$api->scope();$lock=@fopen($dir.'/.banner21.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);return;}
-  $deadline=microtime(true)+55;$last='';
+  self::lease($dir,'banner',true);$deadline=microtime(true)+55;$last='';
   do{
    usleep(650000);$s=CbmlStore::read($dir.'/.banner21');if(!$s||$s['job']===$last)break;if(microtime(true)-$s['at']<.5)continue;
-   $last=$s['job'];$done=CbmlStore::read($dir.'/'.$s['id'].'.json.banner21');if(cbml_get($done,'version')===4&&cbml_get($done,'until',0)>time())continue;
+   $last=$s['job'];$done=CbmlStore::read($dir.'/'.$s['id'].'.json.banner21');if(cbml_get($done,'version')===5&&cbml_get($done,'until',0)>time())continue;
    try{
-    CbmlA2Extra::$background=true;$metadata=new DuplexMetadata($base,$data);$d=$s['d'];$meta=array_merge($metadata->cached($d),cbml_get($s,'meta',array()));
+    CbmlA2Extra::$background=true;$metadata=new DuplexMetadata($base,$data);$d=$s['d'];$meta=self::primeNative($base,$data,$api->scope(),$d,cbml_get($s,'meta',array()),true);
     $a=CbmlMetadata::isSeries($d)?new CbmlA2Series($data,$api->scope(),'a2v19:'.$s['id']):new CbmlA2($data,$api->scope(),'a2v19:'.$s['id']);
     /* Selected titles need the same TMDb background lookup as their neighbors.
        Foreground row/card callbacks continue to read the cache only. */
@@ -82,10 +115,11 @@ class CbmlA2Banner {
     if($previous){foreach(array('seasons','title_verified','similar','_provisional','tech','language','spec') as $k)if(isset($previous[$k]))$card[$k]=$previous[$k];}
     $logo=CbmlPreview::seriesLogo($meta);if(!$logo)$logo=CbmlMetadata::url(cbml_get($film,'logoUrl',''));if(!$logo){$meta['type']=CbmlMetadata::isSeries($d)?'series':'movie';$art=CbmlA2Source::artwork($dir,$meta,(int)cbml_get($d,'year',0),2300,true);$logo=cbml_get($art,'logo','');}if($logo){$local=CbmlA2Source::cachedLogo($dir,$logo,1400,true);if($local)$card['logo']=$local;}if(!empty($d['files'][0])){$card['tech']=CbmlA2::formats($d,$d['files'][0]);$card['dv_profile']=(int)cbml_get($d['files'][0],'dv_profile',0);}$card['_revision']=sha1(json_encode($card));CbmlStore::write($a->path,$card);
     CbmlStore::write($a->path.'.preview19',array('id'=>$s['id'],'card'=>$card,'at'=>time()));
-    CbmlStore::write($a->path.'.banner21',array('version'=>4,'until'=>time()+($kid?1800:120),'revision'=>$card['_revision']));
+    CbmlStore::write($a->path.'.banner21',array('version'=>5,'until'=>time()+($kid?1800:120),'revision'=>$card['_revision']));
    }catch(Exception $e){CbmlStore::write($dir.'/'.$s['id'].'.json.banner21',array('until'=>time()+60));}
   }while(microtime(true)<$deadline);
-  CbmlStore::write($dir.'/.banner-running103',array('until'=>0));flock($lock,LOCK_UN);fclose($lock);
+  self::release($dir,'banner');flock($lock,LOCK_UN);fclose($lock);
+  $next=CbmlStore::read($dir.'/.banner21');if($next&&cbml_get($next,'job')!==$last)self::schedule($data,$api->scope(),$next['d'],cbml_get($next,'meta',array()));
  }
 }
 class CbmlA2Prefetch {

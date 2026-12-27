@@ -45,7 +45,6 @@ class DuplexBrowse {
     }
     static function readyHeader($a){
         /* The native row prepaint must never wait for a remote title image. */
-        $logo=cbml_get($a->card,'logo','');if(preg_match('~^https?://~i',$logo))$a->card['logo']=CbmlA2Source::cachedLogo($a->data,$logo,0,false);
         return $a->headerNodes();
     }
     static function info($action,$input,$plugin=null,$poll=true){
@@ -60,6 +59,7 @@ class DuplexBrowse {
         list($d,$meta)=DuplexNative::record($m);$data=DuplexNative::data();$scope=DuplexNative::SCOPE;
         $a=CbmlA2::restore($data,$scope,'a2v19:'.$d['id']);
         if(!$a->card){$a->buildCard($d,$meta,null,true,false);$a->card['is_series']=CbmlMetadata::isSeries($d);CbmlStore::write($a->path,$a->card);}
+        $nativeLogo=CbmlPreview::seriesLogo($meta);if($nativeLogo)$a->card['logo']=$nativeLogo;
         $a->card=CbmlA2Extra::enrichCard($a->data,$a->card,false);DuplexNative::applyTechnical($a,$d);
         if($poll){CbmlA2Banner::schedule($data,$scope,$d,$meta);self::neighbors($mid,self::parentURL($input));}
         $nodes=self::readyHeader($a);
@@ -98,7 +98,7 @@ class DuplexBrowse {
     static function tick($plugin,$token,$context=array()){
         $data=DuplexNative::data();$s=CbmlStore::read($data.'/browse.json');$parent=cbml_get($context,'browse_parent','');if(!$parent&&$s)$parent=self::parentURL($s['input']);
         $folder=cbml_get($context,'folder_key','');if($folder&&!self::movieList($plugin,self::parentURL(array('folder_key'=>$folder))))return null;
-        $root=cbml_get($context,'topmenu_root_id','');if($root!==''&&!preg_match('/^(?:plugin:shell_ext:)?(?:movies|series)(?:_|$)/D',$root))return null;
+        $root=cbml_get($context,'topmenu_root_id','');if($root!==''&&!preg_match('/^(?:plugin:shell_ext:)?(?:movies|series)(?:_|$)/D',$root)&&!DuplexFolderLinks::context($parent,$root))return null;
         $actual=cbml_get($context,'parent_media_url','');if(preg_match('/^a2(?:v19:|e19:|w:)/',$actual))return null;
         if(!$parent||!self::movieList($plugin,$parent))return null;
         $actions=self::actions($plugin,$parent);

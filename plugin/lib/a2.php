@@ -435,7 +435,9 @@ class CbmlA2 {
  static function displayLine($line){$parts=explode('    •    ',$line);$out=array();foreach($parts as $part)if(!preg_match('/\b[a-f0-9]{24}\b/i',$part))$out[]=$part;return implode('    •    ',$out);}
   function kpLogo($x,$y,$size){$this->img($size<=64?'kp-orange-84':'kp-orange-512',$x,$y,$size,$size);}
   function headerNodes(){
-  $c=$this->card;$art=CbmlA2Source::artwork($this->data,array('sources'=>cbml_get($c,'sources',array()),'type'=>!empty($c['is_series'])?'series':'movie'),(int)cbml_get($c,'year',0),900,false);$local=CbmlA2Source::cachedLogo($this->data,cbml_get($art,'logo',''),900,false);if($local)$c['logo']=$local;
+  $c=$this->card;
+  if(empty($c['logo'])){$art=CbmlA2Source::artwork($this->data,array('sources'=>cbml_get($c,'sources',array()),'type'=>!empty($c['is_series'])?'series':'movie'),(int)cbml_get($c,'year',0),900,false);$c['logo']=CbmlA2Source::cachedLogo($this->data,cbml_get($art,'logo',''),0,false);}
+  if(preg_match('~^https?://~i',(string)$c['logo']))$c['logo']=CbmlA2Source::cachedLogo($this->data,$c['logo'],0,false);
   $this->nodes=array();$gold=$this->pref[1]?'#FF95E3FF':'#FFFFFF40';$grey='#FFAFAFA0';
    if($c['logo'])$this->nodes[]=a2_node('image',96,25,715,132,array('url'=>$c['logo'],'alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true));
    else if(preg_match('/^.{1,22}$/u',$c['name']))$this->txt($c['name'],94,14,1000,155,78);
