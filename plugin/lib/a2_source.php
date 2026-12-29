@@ -6,10 +6,14 @@ class CbmlA2Source {
  const META='https://aiometadata.kompotik.com/stremio/e3778c33-0d0e-4d2e-a4db-a817b2d506f4/meta/movie/';
  public static $imageTransport=null;
  public static $metadataTransport=null;
+  public static $nativeBatchTransport=null;
  static function cachedLogo($dir,$url,$timeout=1400,$online=true){
+  if(strpos((string)$url,'file://')===0)return DuplexArtwork::local($dir,$url);
+  if(preg_match('~^https?://image\.tmdb\.org/t/p/(?:original|w[0-9]+)/([A-Za-z0-9_-]+\.png)$~iD',(string)$url,$match))$url='https://image.tmdb.org/t/p/w780/'.$match[1];
   if(!preg_match('~^https://(?:image\.tmdb\.org/t/p/[a-z0-9_]+/[A-Za-z0-9_-]+\.png|avatars\.mds\.yandex\.net/(?:get-kinopoisk-image|get-ott)/[A-Za-z0-9_/-]+)$~D',(string)$url))return '';
   $file=$dir.'/logo-'.sha1($url).'.png';
   if(is_file($file)&&filesize($file)>24)return 'file://'.$file;
+  if(class_exists('CbmlA2Images',false)){$native=CbmlA2Images::nativeCache($url,true);if($native)return 'file://'.$native;}
   if(!$online)return '';
   $failed=CbmlStore::read($file.'.fail');if(cbml_get($failed,'until',0)>time())return '';
   if(!function_exists('curl_init')&&!self::$imageTransport)return '';
@@ -71,6 +75,19 @@ class CbmlA2Source {
   $r=self::fetch(rtrim($server,'/').'/'.$op.'/'.$id.'?'.($op==='moviesByPerson'?'perPage=1000&':'').($params?http_build_query($params).'&':'').$auth,3500);
   return cbml_get($r,'code')==100?cbml_get($r,'result'):null;
  }
+  /* Dune's own moviesByIds operation. Only the detached artwork adapter calls
+     it; a short catalogue answer does not carry the external IDs or title art. */
+  static function mdbArtworkBatch($ids){
+   $ids=array_values(array_unique(array_filter($ids,function($id){return is_string($id)&&preg_match('/^[a-f0-9]{24}$/D',$id);})));$ids=array_slice($ids,0,12);if(!$ids)return array();
+   if(self::$nativeBatchTransport)return (array)call_user_func(self::$nativeBatchTransport,$ids);
+   $base=rtrim(getenv('FS_PREFIX'),'/');$auth=trim((string)@file_get_contents($base.'/tmp/dune_auth.txt'));$server=trim((string)@file_get_contents($base.'/tmp/dunemdb_api_url.txt'));
+   if(!$server)$server='http://dunemdb.dune-hd.com:5535/';if(!$auth||!preg_match('~^https?://[a-z0-9.:-]+/?$~iD',$server)||!function_exists('curl_init'))return array();
+   $c=curl_init(rtrim($server,'/').'/moviesByIds?lang=ru&movieAnswerType=full&'.$auth);$body='';
+   curl_setopt_array($c,array(CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>array('Content-Type: application/json'),CURLOPT_POSTFIELDS=>json_encode(array('ids'=>$ids)),CURLOPT_CONNECTTIMEOUT=>1,CURLOPT_TIMEOUT=>3,CURLOPT_ENCODING=>'',CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2));
+   $ca=$base.'/firmware/certs/ca-bundle.crt';if(is_file($ca))curl_setopt($c,CURLOPT_CAINFO,$ca);
+   curl_setopt($c,CURLOPT_WRITEFUNCTION,function($ch,$buf)use(&$body){if(strlen($body)+strlen($buf)>4194304)return 0;$body.=$buf;return strlen($buf);});
+   $ok=curl_exec($c);$status=curl_getinfo($c,CURLINFO_HTTP_CODE);curl_close($c);if(!$ok||$status!==200)return array();$r=json_decode($body,true);return cbml_get($r,'code')==100?(array)cbml_get($r,'result',array()):array();
+  }
  static function artwork($dir,$meta,$year,$timeout=2300,$online=true){
   $out=array();$logo=CbmlPreview::seriesLogo($meta);if($logo)$out['logo']=$logo;
   $b=cbml_get($meta,'imgBackdrops',array());if(!empty($b[0]))$out['background']=$b[0];
@@ -103,22 +120,22 @@ class CbmlA2Source {
  }
  static function person($id,$dir,$p,$catalog,$job=0){
   $path=$dir.'/'.($job===2?'writer-':($job?'director-':'actor-')).$id.'.json';$old=CbmlStore::read($path);
-  if(cbml_get($old,'until',0)>time()&&cbml_get($old,'profile_version',0)===13)return $old;
+  if(cbml_get($old,'until',0)>time()&&cbml_get($old,'profile_version',0)===14)return $old;
   if(is_file($dir.'/tmdb-credit-'.$id.'.json')){
-   $a=DuplexTmdb::person($dir,$id,true);
-   if($a){$a['profile_version']=13;$a['until']=time()+604800;CbmlStore::write($path,$a);return $a;}
+   $a=DuplexTmdb::person($dir,$id,true,$job);
+   if($a){$a['profile_version']=14;$a['until']=time()+604800;CbmlStore::write($path,$a);return $a;}
    if($old)return $old;
   }
   $credit=CbmlStore::read($dir.'/kp-credit-'.$id.'.json');
   if(ctype_digit((string)cbml_get($credit,'kp_staff_id',''))){
    $a=self::profile(array(),array(),$p,$catalog,$job);$a['original']=cbml_get($credit,'nameEn','');$a['kp_staff_id']=$credit['kp_staff_id'];
-   $a=CbmlA2Extra::enrichPerson($dir,array(),$a,$job);$a['profile_version']=13;$a['until']=time()+604800;CbmlStore::write($path,$a);return $a;
+   $a=CbmlA2Extra::enrichPerson($dir,array(),$a,$job);$a['profile_version']=14;$a['until']=time()+604800;CbmlStore::write($path,$a);return $a;
   }
   $bio=self::mdb('person',$id);$works=self::mdb('moviesByPerson',$id);
   if(!$bio||!$works){if($old)return $old;}
   if(!$bio&&!$works)return null;
   $a=self::profile($bio,$works,$p,$catalog,$job);
-  $a['profile_version']=13;$a['until']=time()+($bio&&$works?604800:120);
+  $a['profile_version']=14;$a['until']=time()+($bio&&$works?604800:120);
   CbmlStore::write($path,$a);
   return $a;
  }
@@ -140,17 +157,11 @@ class CbmlA2Source {
   }
   $list=array();
   foreach((array)$works as $m){
-   if(!is_array($m)||cbml_get($m,'type')==='series'||empty($m['year'])||empty($m['id'])||!preg_match('/^[a-f0-9]{24}$/D',$m['id']))continue;
-   $jobs=cbml_get(cbml_get($m,'personContext',array()),'types',array());
-   if($jobs&&!in_array($job,(array)$jobs))continue;
-   $title=a2_local(cbml_get($m,'title',''));if(!$title)continue;
-   $k=$m['year'].'/'.CbmlMatch::normalize($title);
-   foreach(cbml_get($index,$k,array(array(null,'',$title))) as $match){
-    $img=$match[1]?$match[1]:CbmlMetadata::url(a2_local(cbml_get($m,'imgPoster','')));
-    $version=$match[0]?'cb:'.$match[0]:'mdb:'.$m['id'];
-    if(!$img||isset($list[$version]))continue;
-    $list[$version]=array(CbmlMetadata::cleanTitle($match[2]).' ('.$m['year'].')',$img,$match[0],$m['id'],(int)$m['year']);
-   }
+   if(!is_array($m)||empty($m['id'])||!preg_match('/^[a-f0-9]{24}$/D',$m['id']))continue;
+   $jobs=cbml_get(cbml_get($m,'personContext',array()),'types',array());if($jobs&&!in_array($job,(array)$jobs))continue;
+   $title=a2_local(cbml_get($m,'title',''));if(!$title)continue;$img=CbmlMetadata::url(a2_local(cbml_get($m,'imgPoster','')));if(!$img)continue;
+   $nativeIndex=DuplexNative::index();$cid=cbml_get(cbml_get($nativeIndex,'ids',array()),$m['id']);$type=cbml_get($m,'type')==='series'?'tv':'movie';$year=(int)cbml_get($m,'year',0);
+   $list[$m['id']]=array(CbmlMetadata::cleanTitle($title).($year?' ('.$year.')':''),$img,$cid,$m['id'],$year,array('source'=>'dune','type'=>$type,'name'=>$title,'meta'=>CbmlMetadata::sanitize($m)));
   }
   $list=array_values($list);
   usort($list,function($a,$b){

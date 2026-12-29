@@ -1,0 +1,2 @@
+01b32e1712c2873031b59c4882dc9ced73ee4301d0ae6c60f2f15c01f213d705  dune_plugin_duplex_1.0.8.zip
+4924f6e2fedf4e0f62700012af08f8cc56312ef833a551d690c79f4705ea497b  dune_plugin_duplex_1.0.8.tar.gz

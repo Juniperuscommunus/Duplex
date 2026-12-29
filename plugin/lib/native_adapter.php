@@ -35,16 +35,29 @@ class DuplexNative {
         try{if($commit&&self::$batchChanged)CbmlStore::write(self::data().'/native-index.json',self::$batchIndex);self::$indexValue=self::$batchIndex;self::$indexStamp=$commit?self::indexStamp():null;self::$batchLock=null;self::$batchIndex=null;flock($lock,LOCK_UN);fclose($lock);}
         catch(Exception $e){self::$batchLock=null;self::$batchIndex=null;self::$indexStamp=null;flock($lock,LOCK_UN);fclose($lock);throw $e;}
     }
-    static function entry($cid){$i=self::index();return cbml_get(cbml_get($i,'items',array()),(string)$cid);}
+    static function entryPath($cid){return self::data().'/native-items106/'.(string)$cid.'.json';}
+    static function entry($cid){
+        if(!preg_match('/^[0-9]{1,12}$/D',(string)$cid))return null;
+        $e=CbmlStore::read(self::entryPath($cid));if($e)return $e;
+        $i=self::index();return cbml_get(cbml_get($i,'items',array()),(string)$cid);
+    }
     static function remember($mid,$url,$seed=null,$meta=null){
         if(!is_string($mid)||!preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$mid))throw new Exception('NATIVE_ID');
-        $cached=self::index();$known=cbml_get(cbml_get($cached,'ids',array()),$mid);$prior=cbml_get(cbml_get($cached,'items',array()),$known,array());
-        if($known){if($seed)$seed['id']=$known;if((!$url||cbml_get($prior,'url')===$url)&&(!$seed||cbml_get($prior,'seed')===$seed)&&(!$meta||cbml_get($prior,'meta')===$meta))return $known;}
+        /* Selection updates one record, not the multi-megabyte legacy registry.
+         * ID allocations still use its existing transaction/collision checks. */
+        $identity=self::data().'/native-ids106/'.sha1($mid).'.json';$hint=CbmlStore::read($identity);$known=cbml_get($hint,'cid');
+        if(!$known){$cached=self::index();$known=cbml_get(cbml_get($cached,'ids',array()),$mid);}
+        if($known){$prior=self::entry($known);if($prior&&cbml_get($prior,'mid')===$mid){
+            $next=$prior;if($url)$next['url']=$url;if($seed){$seed['id']=$known;$next['seed']=$seed;}if($meta)$next['meta']=$meta;
+            if($next!==$prior||!is_file(self::entryPath($known)))CbmlStore::write(self::entryPath($known),$next);
+            if(!$hint)CbmlStore::write($identity,array('cid'=>$known));return $known;
+        }}
         $own=!self::$batchLock;if($own)self::beginIndexBatch();
         try{
             $i=&self::$batchIndex;$cid=cbml_get($i['ids'],$mid);if(!$cid){$n=hexdec(substr(sha1($mid),0,7))+1;while(isset($i['items'][(string)$n])&&$i['items'][(string)$n]['mid']!==$mid)$n++;$cid=(string)$n;$i['ids'][$mid]=$cid;}
             $old=cbml_get($i['items'],$cid,array());$e=$old;$e['mid']=$mid;if($url)$e['url']=$url;if($seed){$seed['id']=$cid;$e['seed']=$seed;}if($meta)$e['meta']=$meta;
             if($old!==$e){$i['items'][$cid]=$e;self::$batchChanged=true;}
+            CbmlStore::write(self::entryPath($cid),$e);CbmlStore::write($identity,array('cid'=>$cid));
             if($own)self::endIndexBatch();return $cid;
         }catch(Exception $e){if($own)self::endIndexBatch(false);throw $e;}
     }
@@ -84,7 +97,11 @@ class DuplexNative {
             $out[]=array($name,$poster,$cid);if(count($out)>=10)break;
         }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}return $out;
     }
-    static function record($movie,$url=null){
+    static function cachedRecommendations($d){
+        $metadata=new DuplexMetadata(rtrim(getenv('FS_PREFIX'),'/'),self::data());
+        return self::recommendations($metadata->raw($d,false));
+    }
+    static function record($movie,$url=null,$preserveCached=false){
         $mid=(string)self::get($movie,'id');if(!$mid)throw new Exception('NATIVE_MISSING');
         $ext=self::get($movie,'ext');$series=(bool)self::get($movie,'series_type',false);
         $poster=(string)self::get($movie,'poster_url',self::get($movie,'thumb_url',''));
@@ -109,8 +126,23 @@ class DuplexNative {
         $d['country']=self::text($d['country']);foreach($d['genres']as&$g)$g=self::text($g);unset($g);$d['genres']=array_values(array_filter($d['genres']));
         /* The native disk cache has graphics before a card has ever been opened. */
         $full=self::cachedDocument($mid);
+        $rich=$full?CbmlMetadata::sanitize($full):array();
+        if($rich){
+            $meta['sources']=array_merge(cbml_get($rich,'sources',array()),$meta['sources']);
+            $meta['rating']=array_merge(cbml_get($rich,'rating',array()),$meta['rating']);
+            if(!$meta['people']&&!empty($rich['people']))$meta['people']=$rich['people'];
+            if(!$d['description']&&!empty($rich['description'])){$meta['description']=$rich['description'];$d['description']=a2_local($rich['description']);}
+        }
         foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(!empty($full[$k]))$meta[$k]=$full[$k];
         if(empty($d['poster'])&&!empty($full['imgPoster']))$d['poster']=a2_local($full['imgPoster']);
+        if($preserveCached){
+            $hint=CbmlStore::read(self::data().'/native-ids106/'.sha1($mid).'.json');$prior=cbml_get($hint,'cid')?self::entry($hint['cid']):array();
+            foreach(cbml_get($prior,'seed',array())as$k=>$v)if(empty($d[$k])&&$v)$d[$k]=$v;
+            $old=cbml_get($prior,'meta',array());
+            foreach(array('sources','rating')as$k)$meta[$k]=array_merge(cbml_get($old,$k,array()),cbml_get($meta,$k,array()));
+            foreach(array('imgLogo','imgBackdrops','people','seasons')as$k)if(empty($meta[$k])&&!empty($old[$k]))$meta[$k]=$old[$k];
+            if(!a2_local(cbml_get($meta,'description',array()))&&!empty($old['description']))$meta['description']=$old['description'];
+        }
         $cid=self::remember($mid,$url?$url:self::movieURL($mid),$d,$meta);$d['id']=$cid;return array($d,$meta);
     }
     static function applyTechnical($a,$d){
@@ -126,10 +158,45 @@ class DuplexNative {
         $cache=DunemdbCache::get_instance();$out=array();$conn=self::get($movie,'conn');
         self::beginIndexBatch();try{foreach(array_slice((array)self::get($conn,'similar_movie_ids',array()),0,10)as$mid){
             $m=self::get($cache->movie_by_id,$mid);if(!$m)continue;list($d,$meta)=self::record($m);$out[]=array($d['name'],$d['poster'],$d['id']);
-        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}if(!$out)$out=self::recommendations(self::cachedDocument($a->mid));if($out)$a->card['similar']=$out;
+        }self::endIndexBatch();}catch(Exception $e){self::endIndexBatch(false);throw $e;}if(!$out){$entry=self::entry($a->cid);$out=self::cachedRecommendations(cbml_get($entry,'seed',array('id'=>$a->cid)));}if($out)$a->card['similar']=$out;
+    }
+    /* One native-ID adapter for browse rows, related rows and filmographies.
+       Runs in the detached preparer, before the original Melange cache fill. */
+    static function artworkQueue($queue){
+        $raws=array();$need=array();$now=time();
+        foreach($queue as$item){$mid=(string)cbml_get($item,'native_id','');if(!preg_match('/^[a-f0-9]{24}$/D',$mid))continue;
+            $p=self::data().'/native-meta-'.sha1($mid).'.json';$c=CbmlStore::read($p);$r=cbml_get($c,'value',array());if(cbml_get($r,'id')!==$mid)$r=array();
+            $native=self::cachedDocument($mid);$raws[$mid]=array_merge($r,$native);
+            if((!$raws[$mid]||(empty($raws[$mid]['sources'])&&empty($raws[$mid]['imgLogo'])&&empty($c['artwork_full'])))&&cbml_get($c,'retry_artwork_after',0)<=$now)$need[$mid]=true;
+        }
+        if($need){$wanted=array_slice(array_keys($need),0,12);$found=array();
+            foreach(CbmlA2Source::mdbArtworkBatch($wanted)as$r){$mid=(string)cbml_get($r,'id','');if(!in_array($mid,$wanted,true))continue;$found[$mid]=true;
+                // This answer did not request recommendations or full episodes.
+                // Re-read after the RPC: the card worker may have filled them.
+                unset($r['recommendations'],$r['seasons']);$raws[$mid]=$r;
+                $c=CbmlStore::read(self::data().'/native-meta-'.sha1($mid).'.json');$previous=cbml_get($c,'value',array());if(cbml_get($previous,'id')!==$mid)$previous=array();
+                CbmlStore::write(self::data().'/native-meta-'.sha1($mid).'.json',array('until'=>$now+86400,'artwork_full'=>true,'value'=>array_merge($previous,$r)));
+            }
+            foreach($wanted as$mid)if(empty($found[$mid])){$c=CbmlStore::read(self::data().'/native-meta-'.sha1($mid).'.json');if(!is_array($c))$c=array();$c['retry_artwork_after']=$now+15;CbmlStore::write(self::data().'/native-meta-'.sha1($mid).'.json',$c);}
+        }
+        $out=array();foreach($queue as$item){$mid=(string)cbml_get($item,'native_id','');$raw=cbml_get($raws,$mid,array());$d=$item['d'];
+            if($raw){$series=CbmlMetadata::isSeries($d);if(isset($raw['type'])&&($raw['type']==='series')!==$series)continue;
+                $item['meta']=array_merge(cbml_get($item,'meta',array()),CbmlMetadata::sanitize($raw));if(empty($d['name']))$d['name']=a2_local(cbml_get($raw,'title',array()));if(empty($d['year']))$d['year']=(int)cbml_get($raw,'year',0);
+            }$item['d']=$d;$out[]=$item;
+        }return $out;
+    }
+    static function openCard($cid){
+        $entry=self::entry((string)$cid);if(!$entry||empty($entry['seed']))return cbml_message('Сведения об этом произведении пока недоступны.');
+        $d=$entry['seed'];$d['id']=(string)$cid;$data=self::data();$metadata=new DuplexMetadata(rtrim(getenv('FS_PREFIX'),'/'),$data);$meta=array_merge(cbml_get($entry,'meta',array()),$metadata->cached($d));
+        CbmlA2Load::begin(rtrim(getenv('FS_PREFIX'),'/'),$data,new DuplexApi(),$d,$meta,array('items'=>array((string)$cid=>$d),'tabs'=>array()));
+        $a=CbmlA2::restore($data,self::SCOPE,'a2v19:'.$cid);$before=$a->card;
+        $a->card=DuplexArtwork::select($a->data,$a->card,$meta,$before);$a->card['is_series']=CbmlMetadata::isSeries($d);$a->card['_native_id']=$entry['mid'];self::applyTechnical($a,$d);
+        if(empty($a->card['similar'])){$related=self::cachedRecommendations($d);if($related)$a->card['similar']=$related;}
+        if($a->card!==$before){unset($a->card['_revision']);$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($a->path,$a->card);}
+        return cbml_open('a2v19:'.$cid,$d['name']);
     }
     static function url($cid){$e=self::entry($cid);if(!$e||empty($e['url']))throw new Exception('NATIVE_MISSING');return $e['url'];}
-    static function play($a,$season=-1,$episode=-1){return cbml_input('native_play',array('movie_id'=>$a->cid,'season'=>(int)$season,'episode'=>(int)$episode));}
+    static function play($a,$season=-1,$episode=-1){$t=DuplexPlayback::forCard($a,$season,$episode);return cbml_input('native_play',array('movie_id'=>$a->cid,'season'=>$t['season'],'episode'=>$t['episode'],'duplex_main'=>$episode<0?1:0));}
     static function editor($a){
         $ed=CbmlStore::read($a->path.'.edit21');if(!is_array($ed)||!$ed)return;
         $base=rtrim(getenv('FS_PREFIX'),'/');$mid=$a->mid;

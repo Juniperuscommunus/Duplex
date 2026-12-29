@@ -1,0 +1,83 @@
+{
+  "project": "Melange",
+  "author": "a1d4r",
+  "license": "MIT",
+  "source": "https://github.com/a1d4r/dune-hd-melange",
+  "installed_version": "0.86.0",
+  "source_sha256": {
+    "catalog.php": "080effe631488287f06b10b8e4742a101ef3c37c814a2db1c196d11db1f3c48c",
+    "parse.php": "b3c629e2521b4ba0449427f3152ba2e5e6e183305555703e29801c56b1e34544",
+    "view_catalog.php": "98651c1a65be595d2a33d23964e4260e800fd701ca0d949928ca04d7b37dc084",
+    "view_catalog_info.php": "d49dffa8638a308252bba37bd1b30baa50254fc6d6e42fee903a59df0567b3a0",
+    "kit.php": "877048d7c6345b802f888cabb10f4cdec56f22279f839a85496cd5768fc5420a",
+    "kit_comp.php": "b910e0f5d93ba59ea018451118a344683929c5bfd64e98adb740e9db0edb5258",
+    "kit_layout.php": "bb3c3dcc7e59464e3243688a86afa02c9d2674c0d8edfa80071120be408ad356",
+    "kit_tokens.php": "8e790ac7341863f16084587755c566919afe379955857c792b4249cb114b5452",
+    "kit_font.php": "45de78e88aae0141504b424b6611c95eca77ecd7f33fb5b68948e07db228f7f8",
+    "gcomps.php": "4a075d6d25f1d19edcd6168a286b1c4f26016a0fb08d7ca879f777bcb113ee8e",
+    "font_w.php": "a35ea2ef0d74de0c5d9513ebc3b80cf3cc828ebff9e5e58a003f0078bd3e3113",
+    "net.php": "82cae732de39fa343f4215922061c0fbeb4e07cfbd7f59431e3f3fb96c1b622b",
+    "http_client.php": "9d3544b4c049ec81952f4999b9a45d7f3ff23cb742723b70c23360b4ad78cfb2",
+    "cp_meta.php": "a7c737b18f61c92e80351e76a9730e35cc7f8547700423db720bec339ff8a29a",
+    "view_search.php": "b5d955e14a5f34c4f2b6489cb3007ab9caae63fa0d00d54bf632716b14dab50e"
+  },
+  "changes": {
+    "catalog.php": [
+      "bind shared config through existing public constant",
+      "omit pinning of Melange-only catalog tabs in the Duplex-owned title cache"
+    ],
+    "kit_comp.php": [
+      "facts: route its ratings item to Duplex logo-rating adapter",
+      "facts: actor names use the previous Duplex yellow at the user request",
+      "facts: Duplex technical row from selected native file"
+    ],
+    "parse_core.php": [
+      "extract named scalar parsers"
+    ],
+    "other_files": "verbatim",
+    "view_catalog.php": [
+      "complete original module; Duplex resource namespace only"
+    ],
+    "host_bindings.php": [
+      "original scalar helpers plus native Dune host bindings; unrelated Melange private stores remain disabled",
+      "verbatim mel_srch_rows_clear from view_search.php; native timer refresh uses the original cache-clear/requery chain"
+    ]
+  },
+  "normalized_source_sha256": {
+    "view_catalog.php": "98651c1a65be595d2a33d23964e4260e800fd701ca0d949928ca04d7b37dc084"
+  },
+  "extracted_function_sha256": {
+    "mel_srch_rows_clear": "7e395f6f0b40db5072f2e30a42f114f9a2bef8aa89aba553a876ecdcfe135dad"
+  },
+  "cache_support_sources": {
+    "settings_files.php": {
+      "sha256": "cff07c7bd55f3a7e23f6ff07565a5149a058912d76ac9f241c5d31546bab12de",
+      "functions": {
+        "mel_file_sig": "b4dda151af8069036ee6e8c86ee2798c7103cb6c501ddaf5e2380e8e1f332bb3"
+      }
+    },
+    "card_meta.php": {
+      "sha256": "47337a85f585f35c70944fcef0b86aa35da826ca7362b2c58419743fc7a3b164",
+      "functions": {
+        "mel_cm_mem_ids": "30fb96fd8c246578fb285cfcf1ee1ba439037375ae1ad9bcb9e4835dc55741f9",
+        "mel_cm_mem_tile": "a62d25c9763e47ae74ec8a07d1ae78caf861fa4c314d40427b90c853fce3c43c"
+      }
+    },
+    "continue.php": {
+      "sha256": "c37ee00a45fe6b89859d7e0cf31fbed56c8ed1a0ccc55eb9cb30584b2deed0e1",
+      "functions": {
+        "mel_cp_tile_map": "af94c287d7e61ace800dd0b655cd7f8b1d7b3bcdc23e6212fd63ab432a032c7e",
+        "mel_cp_tile_find": "bf886e09ceec5288fd3edc7e8600466e773d918f0a5f1146cacbc34596699242",
+        "mel_cp_map_tile": "6f6563a408fb40b7031f7a7bb79f5865fce9d05d4bfaced0e9929b9408d9b096",
+        "mel_cp_best_tile": "f9a59dba1e8831379bdb6c1afabb1b2a08b7100442b092ada95cad6f6665f3ce"
+      }
+    },
+    "main.php": {
+      "sha256": "52676a7c7cc8888c0e393c7ced9b59e623ebb1faa608e86656f19209f605d978",
+      "functions": {
+        "mel_now": "37771d094606f12385dac81e2b1b39f8700efdbf550004ee0cf67ac4161bc313"
+      }
+    }
+  },
+  "cache_support_sha256": "5d3d3c3be4b32c9c3bb0b3ab17d591d97bfa528e1f173fd27a5567d6ac87612a"
+}

@@ -1,190 +1,366 @@
-# Проверка 1.0.4 — 27 декабря 2026
+# Duplex 1.0.8 validation - 2026-12-29
 
-Сравнение с опубликованной 1.0.3. Использована только Cinema Duo / S928, прошивка 261205_0347_r25, PHP 5.3.6. Воспроизведение не запускалось; плагин иконок оставлен установленным.
+Current code is installed on the test Cinema Duo. Publication is a separate step.
+Earlier entries below are historical and do not describe the current installation.
 
-| Изменение | Проверка |
-| --- | --- |
-| Названия Дуни раньше дополнительных источников | В локальном кэше Дуни 133 из 173 прочитанных записей содержали адрес графического названия. Фоновый процесс сначала сохраняет это изображение и публикует его в общей карточке. Регрессионный тест прерывается при обращении к другому источнику до сохранения всех известных названий соседей. |
-| Первая загрузка соседнего названия | На устройстве до просмотра ленты не было локального изображения «Аватар: Путь воды». При переходе через соседние фильмы файл появился раньше выбора «Аватара»; служебная запись выбранного названия указывает источник dune. Графика видна в ленте и в открытой оттуда карточке. Это проверка конкретного фильма и сети, а не гарантия задержки CDN для всех названий. |
-| Локальное отображение | Проверено, что шапка не выдаёт сетевой адрес ещё не загруженного названия и не заменяет готовый логотип Дуни другим логотипом из кэша поставщика. Таймер обновляет блоки названия и сведений, сохраняя текущий фон. |
-| Прилинкованная папка | Проверены отдельные сетевые корни «Фильмы» и «Сериалы». Используется GenreMoviesScreen с ограничением по folder_id: глобальные ленты истории и новых файлов GenreRowsScreen для этого не подходят. При каждом входе пересобирается локальный диапазон идентификаторов MovieListScreen: последовательные переходы Фильмы - Сериалы - Фильмы больше не используют список предыдущей папки. Кэш изображений сохраняется. Настоящими клавишами пульта пройден путь «Файлы» - «Фильмы» - сетка - лента - карточка фильма, затем карточка сериала. Скругление и пропорции сохранены, старой карточки под Дуплексом нет. В меню папки проверено открытие исходного файлового браузера. |
-| Ленты сериала | После загрузки сезонов и эпизодов «11.22.63» показаны рекомендации Дуни и настоящие отзывы Кинопоиска. Обложка первого сезона используется и у спецвыпусков без своей обложки. |
-| Отключение | Через настройки выполнены выключение и перезапуск. Исходные плитки «Фильмы» и «Сериалы» восстановлены с прежними значками, точки входа Дуплекса удалены. Ключ Кинопоиска сохранён. |
-| Повторная установка и сторонние изменения | Изолированные проверки на PHP Дуни: повторная подготовка, замена манифеста обновлением, восстановление исходного списка, сохранение чужих строк и отказ от изменения сторонних ссылок. Сетевые пароли не копируются в журнал или манифест. |
-| Настройки | На экране осталась информация только о ключе Кинопоиска. Из статуса убрано упоминание наличия ключа TMDb. В информационном окне путь удаления разделён дефисами. |
+## Confirmed causes and fixes
 
-Дополнительно пройдены три точки прерывания установки: prepared, retired, installed, по три проверки каждой. Нативные тесты: UI/настройки/телефон/TV — 145, поставщики и сезоны — 22, регрессии 1.0.3 — 25, папки и названия 1.0.4 — 25, жизненный цикл — 25, регистрация — 6. Отдельно проверены точные патчи двух файлов текущей прошивки, сохранность её исходников, ссылки раздела TV, откат и ARM-обработчик изображений. Эти изолированные проверки дополняют навигацию на устройстве и не заменяют её.
+- Foreground lists previously omitted neighbours absent from native RAM. A single
+  detached native-ID batch now resolves those rows, preserves row order and
+  namespaces, and passes prepared seeds to original Melange `mel_cpm_fill` and
+  `cp_meta.json`. Existing complete native graphics skip redundant provider work.
+- Rewarming identical artwork used a wall-clock revision and started another
+  redraw. The revision now identifies the actual image tuple. The obsolete
+  separate banner/artwork loader was removed. Unchanged header definitions are
+  not sent again when lower-card metadata changes.
+- Brief native descriptions containing `x` hid full cached overviews. Ribbon,
+  card and Melange seed adapters now use one cached text choice and preserve a
+  valid earlier overview. No synchronous HTTP lookup was added. A reproducing
+  native test failed before the fix and passes after it.
+- Movie and series button captions, glyph indices and actions share one table.
+  Information is second; trailers are fifth. Play, favourite and seen indices
+  remain unchanged. Actual windows were opened on One Battle After Another and
+  Fallout, in addition to automated dispatch and rendered-glyph checks.
+- Native rows-info epoch changes once to discard old description replies. Image
+  files, watch history, provider credentials and favourites are retained.
 
-Ограничение нового вида папок: автоматически заменяются точки входа индексированных корней SMB/NFS. Общий ресурс с индексированной только вложенной папкой, USB и произвольный неиндексированный файловый путь остаются штатными. Обычный файловый браузер доступен явно через меню сетевой папки. Физической проверки Realtek 1619 в этой работе не было.
+## Same-device comparison with original installed Melange
 
-# Проверка 1.0.3 — 27 декабря 2026
+Film: The Odyssey, IMDb tt33764258. Both use the same Melange composition server
+and ribbon image tuple. Three recordings per condition and implementation.
+Screenrecord: 960x540, 3 Mbps; analysis at 30 fps. Focus is detected visually.
+Logo: correct pattern correlation above 0.97 and at least 30% final intensity,
+confirmed across two frames. Background: final-region mean absolute error below
+3 across three frames. Card-ready timing also requires visible card controls;
+therefore it is stricter than first visibility of a retained title alone.
+One-frame timing precision is approximately 33 ms. ADB command scheduling is
+included in card timings and was identical for both implementations.
 
-Сравнение с опубликованной 1.0.2. Устройство: Duo Cinema 8K / S928 (tv689a, tyson), прошивка 261205_0347_r25, нативный PHP 5.3.6. Использована только Дуня 192.168.1.17; воспроизведение не запускалось. Плагин «Иконки приложений» оставлен установленным.
+Cold **image cache**: target composed images were moved aside reversibly and the
+application restarted. Catalogues and metadata were retained and prepared by
+normal navigation. This is not a fully empty metadata-cache test.
 
-| Пункт | Результат проверки |
-| --- | --- |
-| Обложки сезонов | При пустой обложке используется обложка первого сезона, включая спецвыпуски; собственная обложка сохраняется. Проверены также кешированные карточки и сериал, у которого первый сезон отсутствует среди доступных файлов. Номера сезонов и эпизодов не меняются. |
-| Избранные персоны | На карточке актрисы проверены добавление, открытие из штатного «Избранного», удаление и возврат. Отдельная папка «Избранные авторы и актеры» содержит фотографии и имена. Рамка выделяет прямоугольную фотографию со скруглениями, имя находится под ней. Для актёров, режиссёров и сценаристов одинаковый путь проверен регрессионными тестами; сохранённая персона открывается и после удаления временного кэша. Чужие избранные не изменяются. |
-| Похожие, отзывы, факты | На «Игре престолов» после загрузки и переключения сезонов видны 10 рекомендаций Дуни, ниже — настоящие отзывы Кинопоиска и «Интересная информация». Исправлено смещение реальной области прокрутки при позднем добавлении лент сезонов/эпизодов. Пустое фоновое обновление не очищает рекомендации. |
-| Прилинкованные папки | «Дьявол носит Prada 2» и «Немыслимое» открыты с настоящим контекстом файла: показывается новый полноэкранный Дуплекс без оставшегося под ним штатного слоя. Путь, вариант файла и параметры воспроизведения сохраняются. При первом открытии «Немыслимого» все значки появились без дополнительного нажатия. Play/resume/«Продолжить» не перенаправляются. |
-| Приоритет графики | Проверен порядок Дуня → TMDb → Кинопоиск; учитываются дисковый кэш Дуни и сохранённые изменения её редактора. TMDb дополняет пропуски, сохраняя обложки сезонов/эпизодов Дуни. В названных выше карточках видны графические русские названия. |
-| Настройки TMDb | Удалены видимая кнопка ввода ключа TMDb и её телефонный маршрут. Встроенный ключ приложения сохранён. Остальные настройки и ввод Кинопоиска не переписаны. |
-| Атрибуция | В README и NOTICE явно указан пример телефонных настроек Меланжа и автор a1d4r со ссылкой на профиль. Лицензия QR-компонента сохранена. |
-| Информация и лицензия | Вставлен предоставленный пользователем текст, включая инструкции включения, отключения, QR-ввода, подготовки к удалению и авторское уведомление Juniperus_communus. Полный текст прокручивается; атрибуция TMDb сохранена. |
+| Condition / implementation | Logo median / worst | Background median / worst | Card-ready median / worst |
+| --- | ---: | ---: | ---: |
+| Cold images / Melange | 533 / 533 ms | 933 / 967 ms | 674 / 681 ms |
+| Cold images / Duplex | 700 / 733 ms | 1033 / 1067 ms | 823 / 829 ms |
+| Warm / Melange | 567 / 567 ms | 967 / 967 ms | 561 / 610 ms |
+| Warm / Duplex | 633 / 633 ms | 967 / 1000 ms | 520 / 553 ms |
 
-Дополнительные проверки:
+Warm trials retained images and metadata, using the same film and explicit
+adjacent-item round trips. Card first-frame detection is used for the variable
+frame-rate warm recordings; cold detection used two frames. This limits direct
+cold/warm card comparisons to roughly one frame. Early warm attempts selected a
+different film after the server reordered its trending list and were discarded.
+There is no valid new timed 1.0.5 baseline. Timing samples are not a movie count.
 
-- В штатном «Избранном» нет служебной папки `.duplex-people`. Данные персон хранятся отдельно от корня избранного и временного кэша. Исходная иконка пользователя сохранена без изменения; масштаб отображения папки увеличен до заполнения рамки.
-- На реальном экране восстановлены скруглённые постеры и пропорции фотографий. Проверены права запуска обработчика изображений; архив сохраняет права 0755 для CGI и ARM-бинарников. Запасной режим не растягивает изображения.
-- Видимая высота TMDb выровнена по IMDb и Кинопоиску с сохранением пропорций. Проверено на реальной карточке «Немыслимого»; исходный PNG не искажён.
-- Контрольная сумма подготовленного списка ТВ совпадает с исходной: `5665dfb7b0fdb92f64ace9a26539b89320c5ef16413d2113886468b323be411c`. Обработчики файловых карточек ограничены фильмами/сериалами.
-- Финальные проверки на устройстве: UI/настройки/телефон/native ID/ТВ — 145, новые сценарии 1.0.3 — 25, источники/спецвыпуски/холодный запуск — 22, жизненный цикл — 25, регистрация — 6. Три точки аварийного прерывания установки проверены отдельно, по 3 проверки. Изолированная проверка текущей прошивки подтверждает два адресных патча, PHP 5.3, владение файлами, живые ссылки ТВ, возврат исходников и ARM-маску.
-- На Windows выполнены все применимые проверки и проверка синтаксиса 36 PHP-файлов, манифеста и отсутствия личных конфигураций в пакете. Проверки символических ссылок выполнялись на нативном PHP Дуни, а не имитировались на Windows. Публичные ARM/ARM64-бинарники пересобираются в GitHub Actions из исходников.
+## Hardware observations and limits
 
-Физическая проверка RTD1619/1619DR не выполнялась. Загрузка отсутствующих изображений, отзывов и метаданных зависит от сети и поставщика. Открытие карточки и локальная отметка персоны не ожидают сетевого запроса.
+Checked representative entries in All, My Collection, Max, Disney+, Netflix,
+Prime Video and Apple TV; movie/card return; actor filmography to a new Duplex
+card; Dune recommendations and reviews below that card. Max melodrama neighbour
+preparation now includes all first ten entries, including A Star Is Born and
+Bridget Jones's Baby. Artwork tests use provider-independent routes, including
+an unknown future provider. Actor photographs were observed completing in the
+background without blocking card entry.
 
-Ниже сохранены протоколы предыдущих версий.
-
----
-
-# Проверка 1.0.2 — 26 декабря 2026
-
-Сравнение с опубликованной 1.0.1 на Duo Cinema 8K / S928 (tv689a, tyson), прошивка 261205_0347_r25, нативный PHP 5.3.6. Испытания выполнялись без запуска воспроизведения. Плагин «Иконки приложений» 1.0.8 оставлен включённым.
-
-- У старой тестовой «Медиатеки» 1.0.13-A2-test22 обнаружены собственные провайдеры вкладок «Все»: они обходили оформление Дуплекса. По отдельному указанию владельца Медиатека удалена через штатные Настройки → Прочее → Плагины. После обработчика удаления обе вкладки «Все» снова принадлежат `shell_ext`. Сам Дуплекс не удаляет другие плагины.
-- В 1.0.1 воспроизведено мигание Netflix без нажатий на пульт: за 8 секунд журнал показал 6 повторных загрузок информации с затемнением фанарта. Ошибка вызвана несовпадением родительского URL ленты и идентификатора сервисного EPF; таймер повторно очищал всю информацию. В 1.0.2 в таком же 8-секундном испытании повторных загрузок и циклов затемнения нет. Проверка видеозаписи той же области фона: яркость 3,68–52,73 до исправления и 46,16–46,18 после него.
-- Дополнительно проверены Apple TV и Max: в каждой записи по 6 секунд нет повторных загрузок информации или циклов затемнения. Названия F1 и «Заклятие 4» появились графически в ленте до открытия карточек. После открытия и возврата название «Заклятие 4» сохранено. Проверены графические названия и скругления в «Все» для фильмов и сериалов, включая «Горничную» и «Рыцаря Семи Королевств».
-- В коде нет перечня допустимых онлайн-сервисов. Тесты охватывают существующие поставщики и новые идентификаторы с точкой, дефисом и двоеточием. ТВ отдельно исключено из обработки.
-- На экране проверено новое окно настроек: статус версии/ключей, информация, Кинопоиск, TMDb, одна кнопка включения/выключения, подготовка к удалению, перезагрузка. Информация прокручивается P+/P- до атрибуции TMDb; текст не сокращён троеточиями.
-- Проверен переход из меню ключа Кинопоиска к QR-экрану. Исправлены выбор первой кнопки диалога перезапуска и передача штатного действия закрытия диалога без имени плагина.
-- Выключение выполнено экранной кнопкой; после штатной перезагрузки в «Все» видны исходные прямоугольные постеры. Ключи сохранены. Повторное включение также выполнено экранной кнопкой.
-- Контрольная сумма подготовленного списка ТВ после выключения совпадает с исходной. Проверки ниже отдельно подтверждают сохранение чужих файлов и регистрацию плагинов.
-- Финальная сборка проходит проверку синтаксиса 36 PHP-файлов, манифеста и отсутствия личных конфигураций в пакете. На Windows и на нативном PHP Cinema Duo проходят 141 проверка UI/настроек/телефона/контекстов/ТВ. На устройстве также выполнены 22 проверки источников, 25 проверок жизненного цикла, 6 проверок регистрации и три сценария прерывания установки по 3 проверки; проверка текущей прошивки подтверждает точность патчей, живые ссылки ТВ, возврат исходников и ARM-маску.
-
-Физическая проверка RTD1619/1619DR не выполнялась. Проверенные сервисы используют общую интеграцию `shell_ext`; неизвестный будущий сервис с собственным интерфейсом может потребовать отдельной проверки. Загрузка отсутствующих изображений зависит от источника и сети; открытие карточки не ожидает эту загрузку.
-
-Ниже сохранены протоколы предыдущих версий.
-
----
-
-# Проверка 1.0.1 — 26 декабря 2026
-
-Сравнение с опубликованной 1.0.0. Устройство: Pro 8K Plus / S928, r25, нативный PHP 5.3.6. Воспроизведение не запускалось.
-
-- Найдена причина неверного масштаба: оболочка заранее компонует фон в `pane.vod_r` размером 1280×720 со смещением x=640. Исправление размеров уже готового GComp не меняло этот результат. Теперь исходная область композиции занимает 1920×1080. На реальном кадре «Дня разоблачения» положение лица совпало с карточкой. Проверены также лента сериалов и открытие «Рыцаря Семи Королевств».
-- При включении обновляются подготовленные Movies/Series EPF до перезапуска. Проверен цикл: отключение вернуло исходные 1280×720 и удалило служебную метку, повторное включение записало 1920×1080 до запуска оболочки; достаточно одного перезапуска. Хеш TV EPF при переключении остался прежним.
-- Обычный Enter из сетки/ленты больше не вызывает предварительное синхронное получение полного фильма и поставщиков. Контекст файла, папки и эпизодов сохранён; Play и «Продолжить» остаются штатными действиями. Реально открыты карточки фильма и сериала, редактор сериала и окно выбора способов просмотра.
-- Устранены повторные чтения/записи общего индекса примерно 3 МБ. Замер одной и той же карточки на устройстве: подготовка PHP до оптимизации 2558 мс, после — 262 мс; последующие открытия из кэша 32–77 мс. Это время подготовки представления, а не измерение всей анимации на телевизоре и не обещание таких же цифр для других моделей.
-- «Избранное» и «Просмотрено» проходят через быстрый обработчик без загрузки всей карточки и без скачивания постера. В журнале оболочки обработка Enter занимает около 52–60 мс. На экране проверены добавление и снятие, а на диске — штатные список избранного и история просмотра. Тестовые отметки восстановлены. Активность отличается светло-серой заливкой независимо от белой рамки фокуса; полоски удалены по замечанию пользователя.
-- Логотип рейтинга TMDb заменён контрастной версией с тёмным глифом на светлой подложке; проверен в реальной карточке рядом с IMDb и Кинопоиском.
-- На Windows и на нативном PHP устройства проходят 109 проверок UI, телефона, native ID, ТВ, полного контекста MediaURL, кэша индекса, пакетной записи и обратимой геометрии. На устройстве также проходят 22 проверки источников/телефона/спецвыпусков, 25 проверок жизненного цикла, 6 проверок регистрации и три сценария прерывания установки по 3 проверки.
-- Отдельная проверка текущей прошивки подтвердила точность двух патчей, PHP 5.3, владение файлами, сохранение живых ссылок ТВ, возврат исходников и ARM-маску. Проверки синтаксиса 36 PHP-файлов и отсутствия личных конфигураций в пакете проходят.
-
-Физическая проверка RTD1619/1619DR не выполнялась. Поиск способов воспроизведения после нажатия «Просмотр» по-прежнему может зависеть от внешних поставщиков; эта операция отделена от открытия карточки.
-
-Ниже — исторические протоколы. Указанный в версии 1.0 масштаб фанарта оказался недостаточным и исправлен именно в 1.0.1.
+A partial native text repaint was captured in Prime's ribbon and also reproduced
+in unmodified installed Melange. It is not claimed resolved. All catalogue items,
+all linked folders, a complete empty-metadata timing campaign and RTD1619 hardware
+were not exhaustively tested. Playback boundary/offline/reordered-response,
+favourite/seen, editor, lifecycle, TV isolation and Android Icons integration are
+covered by focused suites; those assertions are not a claim that every physical
+scenario was replayed in this session. Previous packages and private rollback
+snapshots are retained. User profile data and private Kinopoisk keys must not be
+included in published files or new commit metadata.
 
 ---
 
-# Проверка 1.0.0 — 26 декабря 2026
+## Multi-service artwork and direct card entry — 2026-12-28 (WIP, not installed)
 
-Сравнение выполнено с опубликованной 0.1.1. Изменения касаются Movies/Series и настроек Дуплекса; файлы прошивки не публикуются и не заменяются целиком.
+The user marked Dune .17 busy during investigation. Device interaction stopped.
+The changes below exist only in the working source; they are not a verified build,
+not installed in the live plugin, and not published as a release or update.
 
-## Проверки на устройстве
+Code changes:
+- Replaced the separate warm/warmMany request/cache loop with original Melange
+  mel_cpm_fill, judgement, bounded batches, retries, cp_meta reader and writer.
+  Necessary original support functions were transferred with source digests and
+  a1d4r attribution. Detached-process locking/backoff are host adapters.
+- Native list callbacks now all register delivered rows. Initial row delivery,
+  current selection, similar entries and person filmographies feed one preparer.
+  The row preparer no longer builds full cards or fetches KP data on every focus.
+- Removed the first-focus hold of up to 2.5 seconds. Metadata-only enrichment no
+  longer starts a background transition; a changed artwork tuple may be upgraded.
+- Exact typed IDs are authoritative over a conflicting native year hint.
+- Main-row, related and filmography entry points now share direct Duplex opening;
+  the complete native playback URL remains in the registry. No full catalogue is
+  copied on Enter. Cached native artwork/technical tags/recommendations are kept.
+- Synthetic TMDb filmography cards can resolve full Dune recommendations in a
+  detached worker only after a typed external ID matches the selected Dune record.
 
-Pro 8K Plus / S928 (tv188b), прошивка 261128_0347_r25, PHP 5.3.6. Испытания выполнялись при остановленном воспроизведении.
+Host verification (Windows PHP, mock firmware fields/transports):
+UI suite 173, Melange pipeline suite 72, recommendations 16, v103 suite 15,
+v105 suite 34 passed after the final changes. Earlier host passes also cover v1,
+v104, v106 and v107. Linux/native lifecycle checks were explicitly skipped on
+Windows; they are not claimed passed. No local assertion count is a movie count.
 
-- Встроенный общий ключ TMDb: реальный запрос сведений об «Амели» (TMDb movie/194), успешный ответ примерно за 224 мс. Личный Read Access Token не использован в пакете.
-- На карточке «День разоблачения» показаны графическое название, IMDb, Кинопоиск и отдельный рейтинг TMDb с официальным логотипом.
-- Реальная форма TMDb из QR-экрана: GET содержит поле TMDb; POST с Origin:null успешно сохраняет ключ, не отражая его в HTML. Файл имеет права 0600; телевизор возвращается в настройки с обновлённым статусом. Временный личный override удалён после теста; используется встроенный ключ.
-- Информация настроек прокручивается Вверх/Вниз и P+/P- до последней строки с атрибуцией TMDb. Полные URL и текст доступны без троеточий.
-- «Просмотрено» одним нажатием изменяет штатный watched_movies.txt; повторное нажатие снимает отметку. Дополнительного вопроса нет. Тестовые отметки восстановлены.
-- Проверены вызовы «Избранного» фильма и персоны; после двух переключений файл штатного списка совпадает с исходным.
-- Отключение: обработанные ссылки постеров заменяются исходными из спецификаций изображений; подготовленные Movies/Series списки больше не содержат URL обработчика Дуплекса. После перезапуска на экране видны исходные прямоугольные постеры и категории. При записи сохраняются владелец, группа и права нативного EPF.
-- Перестроение списков после включения подтверждено журналом самой оболочки; постоянная метка mc_boot_dirty потребляется штатным обновлением.
-- У «Детства Шелдона» нулевой сезон действительно содержит дополнительные материалы (On the Set, An Origin Story и другие). Номера не переименовываются в первый сезон, спецвыпуски идут после обычных.
-- Фоновая очередь соседей и TMDb-кэш создаются при выборе фильма в ленте. В late-update нет команды повторной загрузки фона: меняются только title/details группы.
+Before the device became busy, one Max transition was recorded as a baseline.
+It contains a dark interval while changing artwork. This is one sample, not a
+median/worst comparison or a cold-cache qualification. New-device timings, a
+paired Melange comparison, Disney+ visual confirmation and native PHP 5.3 checks
+remain pending. No new measured speed improvement is claimed.
 
-## Автоматические проверки
+Required next gate on the free device: stage current source (the old temporary
+stage is incomplete), run native regression/lint, install only after those pass,
+then measure movie/series entry and artwork timing for Max, Disney+, other online
+providers, collection/folders, related and filmographies, with cold/warm runs.
+Retain the pre-task source copy and existing installation archives for rollback.
 
-- PHP 5.3 синтаксис: 36 файлов плагина.
-- 89 проверок существующего UI, телефона, native ID, поведения ТВ.
-- 22 проверки TMDb, русского фильтра отзывов, передачи ключей, спецвыпусков и восстановления EPF после холодного старта.
-- 25 проверок включения, обновления прошивки, повторной установки и удаления на нативном PHP/Linux.
-- 6 проверок регистрации и сохранения сторонней USB-оболочки.
-- Три точки искусственного прерывания атомарной установки: prepared, retired, installed; по 3 проверки восстановления.
-- На текущем исходнике прошивки: точность двух PHP-патчей, защита включения, живые ссылки ТВ, возврат исходников и ARM-маска 240×360.
-- Сборка установочного ZIP и tar.gz, манифест и проверка отсутствия личных конфигураций проходят. Встроенный общий TMDb v3 key намеренно разрешён; личные TMDb/KP JSON и токены не упаковываются.
+## Missing movie recommendations — 2026-12-28 (unreleased)
 
-## Границы проверки
+Installed the focused fix on test Dune .17. Scrooge had 64 recommendations in
+Duplex's detached full Dune response, but no native disk document. Movie cards
+used only live native connections/the native disk document; the movie rebuild
+also ignored the detached recommendations (series had a separate reader).
 
-RTD1619/1619DR и другие модели не испытывались физически. Официальный API не гарантирует русскую биографию/отзыв/описание для каждого произведения; пустые отзывы скрываются. Внешние поставщики способов просмотра работают отдельно от TMDb. Их обращения могут занимать время при выборе просмотра; такая задержка не является запросом TMDb. Обычная смена выбранного фильма использует переход оболочки; фоновое обновление сведений не запускает этот переход заново.
+- Movie builds and native card enrichment now use the same cached Dune response.
+- Brief native records supplement, rather than hide, detached full responses;
+  native artwork retains priority. Cached responses must match the Dune ID.
+- Missing full recommendations are fetched only by the existing background worker.
+- The banner worker no longer overwrites newly populated recommendations with an
+  empty previous list. Existing completed card jobs are invalidated once.
+- No artwork renderer, ratings layout, playback route or TV patch was changed.
 
-Ниже сохранён исторический протокол 0.1.1; его ограничения и результаты не следует автоматически переносить на 1.0.
+Hardware: Scrooge displayed ten Dune recommendations and its existing KP reviews.
+Opened Spirited from that ribbon and returned: Scrooge still had ten entries.
+Mulan also displayed its recommendations and reviews after images completed.
+These are targeted UI checks, not a full-provider/cold-cache performance claim.
+
+Native PHP 5.3: the new ten-case recommendations test failed against the old
+implementation and passed after the fix. Existing UI, Melange, v1, v103, v104,
+v105, v106 and v107 suites passed. Tests cover offline full-cache use, brief-cache
+merging, identity mismatch, background completion, movie rebuilds and series rows.
+All five installed changed PHP files passed native syntax checks.
+
+Pre-change files and the affected Scrooge card were saved privately for rollback.
+No new release/archive or auto-update feed was published for this focused fix.
+
+# Comedy regressions reported by user — 2026-12-28 (unreleased)
+
+The earlier 389 automated assertions did not prove that the native GUI applied a prepared reply. The user reproduced failures on Cruella, Roofman, Breadwinner and The French Dispatch in All / Comedy. The French Dispatch was captured with a text title although both the metadata and the composed JPEG were available. The device image-cache copy matched the downloaded composed JPEG: this was not missing artwork.
+
+## Confirmed defects and changes
+
+- A native rows-info reply was returned directly from an ordinary timer. Melange documents that r25 ignores the info payload in that context. The original `mel_srch_rows_clear` function from `view_search.php` has now been copied, with source/hash/author attribution. A requery is used when the first pending panel becomes ready.
+- Timer recovery invented a visible folder key from a normalized metadata URL. The native pane belongs to `shell_ext:movies_all`, not the genre JSON URL used to route metadata. Recovery preserves or derives the actual native key; an internal synthetic Melange folder is never exposed to the native GUI.
+- Duplex used `info` / `info_facts` for both the ribbon and own card. Upstream own cards use `card` / `card_facts`. The scopes are now separate. An automated ID-intersection test failed before this change and passes afterward. A real Cruella card round trip now preserves the title and description.
+- Returning from an own card did not rearm the native browse timer. Actual return context on .17 was captured; rearming was tested by moving left after return and observing the newly selected item in browse state. Native actions are retained, and unrelated/TV contexts are excluded.
+- Clearing the current panel after every enrichment produced another fade for the same film. That approach was rejected after a controlled one-time no-logo probe visibly flashed. The probe was removed. Initial unknown metadata is now awaited asynchronously before caching an intermediate panel, with a 2.5-second bounded text fallback. Already published panel revisions are invalidated once for later focus rather than forcing another visible transition. The timeout is not restarted by a requery, and recent source failures use the existing failure cache.
+
+## Actual hardware evidence
+
+On .17, Cruella (index 2), Roofman (4), Breadwinner (5), and The French Dispatch (11) were explicitly selected and their cards opened/closed. All four showed graphical titles on entry and return. This pass used metadata already obtained during diagnosis, and is **not a fully cold metadata test**. The Breadwinner title selected by the source is English. No claim is made that every film/provider has been checked.
+
+A 12.6-second, 8 Mbps screen recording of selection into Cruella was decoded at 30 fps. It shows one ordinary movie-change fade, with no second dip afterward. At 480x270, the unchanged fanart ROI (x=290,y=15,w=175,h=130) had mean RGB brightness 47.11–47.19 from 3 seconds to the end. This is a stability check, not a new complete Melange performance comparison.
+
+Controlled tests cover pending metadata before first publication, arrival of a ready graphical title, bounded fallback, native requery semantics, duplicate invalidation suppression, card/ribbon ID separation, actual folder identity, and timer restoration. The complete native PHP 5.3 regression set passed after updating one old test that still required the erroneous `info_title` own-card ID; it now verifies `card_title`, readable content and absence of network requests. There are 409 numbered assertions plus the firmware integration check. These counts do not stand for checked movies.
+
+## Still not qualified as a release
+
+Fully cold metadata timing across providers remains unverified. Partial text was seen in captures while transitioning between the main ribbon and full genre grid; its actual TV impact and relation to native cached painting remain unresolved. An experimental additional per-folder component namespace/layout adaptation did not improve that capture and was reverted. No new public release or auto-update is published. Previous archives and source snapshots are retained.
+
+# Whole-module Melange transfer — 2026-12-28 (unreleased)
+
+This section describes the current code. Notes below are historical and do not establish current performance.
+
+## Implementation and causes
+
+The earlier partial transfer kept competing native-header wrappers, old rows-info cache identities and per-item render state. Native HTTP TMDb artwork was also rejected by the input adapter. The current native ribbon calls the complete original `mel_catv_info` handler; complete `view_catalog.php`, `view_catalog_info.php` and `cp_meta.php` modules replace extracted header/resident subsets. Neighbor metadata uses the original bounded `mel_cpm_ask_many` loader. Typed source adapters retain Dune movie identities and normalize artwork URLs. Header state uses one small current-selection record; unchanged replies do not redraw. The previous decorator no longer changes native masks/background geometry. A separate neighbor-cache version mismatch (read 6 / write 7) was corrected to avoid repeated background work.
+
+Only resource namespaces, native host bindings, rating logos, technical badges and yellow actor names are adapted. The imported original scalar helpers are retained where needed; Melange private user stores and TV functionality are not imported. The external AIOMetadata composition endpoint is available; its server code is not bundled.
+
+## Actual hardware checks
+
+On Dune .17: all first 20 items in the All/Fantasy ribbon/grid showed graphical titles without first opening their cards. Movie cards and return navigation were checked. Direct Netflix movie and series entry showed graphical titles on first focus. These are visual checks, not a proof for every provider/item. Original Melange and Duplex both show partly visible unselected neighbors at the left edge; the selected frame stayed inside. Extra experimental clipping was reverted after the user accepted this behavior.
+
+## Paired image-cold measurement
+
+One Dune, Odyssey (2026), exact same composed 1920x1080 JPEG in both clients (SHA-256 matched). Three paired runs. The target image cache entry was removed and the app restarted before each run. Metadata and poster thumbnails were already cached; remote server cache state was uncontrolled. This is **cold images with ready metadata**, not a fully cold metadata/startup comparison.
+
+8 Mbps screen recordings were decoded at 30 fps. Timing starts at the first sustained poster-strip movement. Correct-title and fanart regions were compared to a matching final frame; three consecutive frames with mean absolute pixel difference below 3 established arrival. Resolution is about 33 ms per event. Entry routes differ: native genre ribbon versus the first Melange on-disk tile. Plugin-launch time is excluded.
+
+| Client | Title median / worst | Fanart median / worst | Runs |
+| --- | --- | --- | --- |
+| Duplex current transfer | 1000 / 1067 ms | 1100 / 1133 ms | 3 |
+| Melange 0.86.0 | 1000 / 1000 ms | 1100 / 1100 ms | 3 |
+
+Raw title/fanart delays: Duplex 1000/1100, 967/1100, 1067/1133 ms; Melange 1000/1100, 967/1100, 1000/1067 ms. A separate real original-batch request for three movies with an empty isolated metadata cache completed in 269 ms; that is retrieval time, not UI paint time. These results do not establish parity across films, cold metadata, warm browsing or card opening.
+
+## Fresh automated checks
+
+Native PHP 5.3 regression suites passed: current-firmware exact patch/ownership/reset/ARM image helper; lifecycle 25, Melange transfer 65, registration 6, UI/settings/phone/native-ID/TV 148, v1 providers/specials 22, v1.0.3 25, folder lifecycle/native artwork 25, playback/title persistence/filmography 34, v1.0.6 9, v1.0.7 30. Total: 389 numbered assertions plus the firmware integration check. Original `view_catalog_info.php` and `cp_meta.php` hashes match; complete `view_catalog.php` matches after resource-namespace and line-ending normalization. Retired subset files were removed from the isolated test tree before running. The old v1.0.8 local-compositor assertions remain historical; their replacement is `test_melange.php`.
+
+The first integration attempt failed because ADB staging lost executable permissions on the image helpers; staging permissions were restored and the full suite rerun successfully. This was an isolated test-tree issue, not an installed-plugin change.
+
+## Limits and release status
+
+A complete fresh hardware run of every playback boundary, favorite/person/editor action, filmography, similar/review/fact ribbon, provider, TV and Android-icons interaction remains outstanding. Automated coverage is not equivalent to those hardware checks. RTD1619 hardware was not tested. No complete warm/cold-metadata/card-opening comparison is claimed. No ready release or auto-update is published. Previous source and installed-plugin snapshots are preserved for rollback.
+
+## Direct Melange rows correction, 2026-12-28 (unreleased)
+
+Confirmed defects: native TMDb background addresses using HTTP were rejected by the Duplex input adapter, leaving text titles; the native shell retained old rows-info replies by unchanged tile ids; the imported rows action was being replaced with a Duplex header wrapper. HTTP TMDb inputs are now canonicalized to HTTPS before the original image-address functions. The original Melange mode-tagged tile-id functions are imported, with a bridge that changes only the native row-key field and preserves Dune movie ids. The original mel_catv_info_act output is used directly, with no Duplex title overlay. A newly available complete composition can replace an earlier background-only URL.
+
+Actual checks on Dune .17: first selection in My Collection, five neighboring movies, opening a movie and returning; online movie and series rows, rapid left/right browsing, opening Stranger Things and returning. Graphical titles were confirmed for Odyssey, Disclosure Day, Obsession, Caddo Lake, Tenet, Spider-Man: Brand New Day, Russian Doll and Stranger Things. The three installed Melange source files match the source snapshot hashes. Six extracted renderer/mode functions match the original functions after line-ending normalization. No speed-parity claim is made from these visual checks.
+
+Native regression checks passed: firmware patch/reset and ownership, lifecycle, registration, UI/settings/phone/TV guards, playback, providers, folders and filmography. The focused imported-chain suite has 54 checks. Two existing UI assertions were updated to inspect the original Melange background tuple and panel ids instead of the removed overlay. The first-row wrong-header observation in the earlier note is addressed by the native cache mode tagging.
+
+Full release/performance comparison remains pending. No new public release was published for this correction.
+
+## Development Melange port, 2026-12-28 (unreleased)
+
+The client catalog cache, parser, resident tiles, HTTP transport and UI Kit/header functions have been imported. The older 1.0.8 measurements below do not describe this branch. Full new Melange/port timing comparison and the cross-provider visual regression matrix remain incomplete.
+
+Portrait/lower-background check on Dune .17: the seven prepared Odyssey portraits and matching available source/background cache files were temporarily isolated (9 files); image metadata remained. This is a local prepared-image cold check, not an upstream-server cold test. Screen recording was sampled at 10 fps. One opening: all seven portraits stabilized at approximately 1.2-1.4 seconds after the opening command. No median or worst-case population result is claimed. The first seven portraits precede lower-background preparation in the background worker. The lower background was then confirmed as a local ready file; its lookup took 2.88 ms (lookup only, not screen rendering). The eighth portrait, neighboring covers and full dimmed background were visually checked after moving beyond the initial seven.
+
+The original no-op lower-background warmer was replaced with the existing image-cache adapter, using the background URL chosen by the imported client. This is only for Duplex lower ribbons; the main Melange composition does not use a local compositor. Yellow actor names and grey cast label were checked on the actual device. The focused imported-chain suite now contains 44 checks.
+
+Release is blocked pending the full comparison and remaining visual scenarios. An inconsistent first row header was observed once after navigation; it must be reproduced or excluded before release. No ready-release claim is made. Source and installed-plugin backups remain available for rollback.
+
+# Дуплекс 1.0.8 — фактические проверки кандидата
+
+Дата: 28 декабря 2026 года. Статус: тестовый кандидат, не опубликованный релиз.
+
+## Причина задержки и изменение
+
+В 1.0.7 первый показ ждал загрузку исходников и локальную сборку JPEG на ARM.
+При отдельном холодном измерении загрузки и подготовки двух фильмов (три повтора)
+медиана старого пути составила 1409 мс, оптимизированного локального — 544 мс,
+готового серверного JPEG Melange — 283,5 мс. Это время получения файла,
+а не время появления на телевизоре. Одной оптимизации локального обработчика
+недостаточно: в 1.0.8 основной путь заменён прямым серверным изображением Melange.
+
+Используются те же исходные файлы и URL композиции. Готовый JPEG хранит штатный
+загрузчик Дуни. Известный URL возвращается без сетевого ожидания в обработчике
+пульта; недостающий адрес разрешается фоновым процессом. Отдельно сохранены
+идентичность исходного фанарта и адрес готового кадра. Подготовленный фон карточки
+сохраняется при возврате из актёров; догрузка сведений не запускает его повторно.
+Локальные/нестандартные изображения используют независимый резервный обработчик.
+
+## Сравнение холодного кэша на одной Дуне
+
+Условия: одна Дуня .17, одна сеть, одинаковые фильмы и те же URL изображений.
+Дуплекс: Моя коллекция / Недавно добавленные. Melange: На диске.
+Перед каждым из трёх проходов адресно изолировались изображения этих четырёх
+фильмов из штатного кэша и кэша Дуплекса. Метаданные каталога, история, ключи
+и избранное не очищались. Серверный кэш AIOMetadata не контролируется.
+Таким образом, это холодный кэш изображений устройства, а не новый пользователь
+с пустой базой метаданных или холодный сервер.
+
+Фильмы: Одиссея (начальный объект), Дьявол носит Prada 2, День разоблачения,
+Обсессия. Прямое листание вправо, без предварительного открытия карточек.
+Метод: Android screenrecord, извлечение 20 кадров/с, шаг измерения 50 мс.
+Начало — первый кадр с новой рамкой; название — 50% и 95% появления правильных
+штрихов; фанарт — отличие от конечного кадра менее 2 уровней RGB в правой области.
+Метод и координаты приведены в tools/measure_artwork_frames.py.
+Два последних перехода исключены симметрично: запись завершилась до надёжного
+конечного кадра затухания. Осталось семь переходов на плагин в трёх холодных
+проходах. Эталонные кадры просмотрены, пустое изображение не засчитывалось как 0 мс.
+
+| Показатель, мс | Melange медиана / худший | 1.0.8 медиана / худший |
+|---|---:|---:|
+| Название, 50% появления | 650 / 700 | 800 / 850 |
+| Название, 95% появления | 950 / 1000 | 1050 / 1200 |
+| Фанарт, завершённый переход | 1000 / 1000 | 1100 / 1250 |
+
+Разница сохраняется: медиана полного появления примерно на 100 мс больше.
+Равная скорость не подтверждена. Эти измерения включают callback, штатную
+загрузку, сеть и анимацию; отдельно приписывать остаточную разницу сети или
+интерфейсу без дополнительной трассировки нельзя. Холодная запись старой 1.0.7
+не дала корректного нового названия в окне наблюдения, поэтому её нельзя
+подменять прежним сравнением на прогретом кэше или выдуманным числом.
+
+## Выполнено
+
+- 342 автоматических PHP-проверки на компьютере; синтаксис 42 PHP-файлов,
+  манифест и проверка публичного пакета прошли.
+- 380 проверок в PHP текущей Дуни, включая изолированное применение патчей
+  к её прошивке, права, повторную установку, сброс и ссылки раздела ТВ.
+- 34 новых проверки серверных URL, пространств идентификаторов,
+  фонового разрешения адресов, обновления существующего изображения без
+  пересоздания группы, сохранения названия и геометрии текста.
+- На .17 установлены исходники 1.0.8. Проверены карточка фильма, переход
+  к актёрам, возврат к кнопкам и в ленту: графическое название сохраняется.
+- На реальном экране проверены логотипы рейтингов высотой 36 пикселей,
+  уменьшенный интервал режиссёр/актёры и описание с line_spacing=5.
+- Предыдущие установленные файлы сохранены отдельно для отката.
+- После измерений изолированные файлы кэша возвращены без перезаписи новых.
+- Дуня переведена в standby; Android сообщает Asleep и Display Power OFF.
+
+## Ограничения кандидата
+
+Полная повторная экранная проверка каждого онлайн-сервиса, всех фильмографий,
+истории воспроизведения, порога 98%, границы сезонов, Избранного, Просмотрено,
+редактора и рабочего отключения на этой версии не завершена. Автоматические
+проверки соответствующих маршрутов не заменяют эти сценарии на телевизоре.
+Показ серии с отсутствующими изображениями и позднее обновление внешнего
+фонового адреса требуют дополнительной экранной проверки. Все типы лент
+пользуются общим резолвером, но одинаковые времена во всех лентах не измерены.
+Поэтому сборка не публикуется как проверенный релиз и не включается в обновление.
+Старые 1.0.5/1.0.6 не публикуются.
 
 ---
 
-# Проверка 0.1.1 — 25 декабря 2026
+## Исторический отчёт 1.0.7
 
-На Pro 8K Plus с r25 исправлен отказ сохранения ключа с iPhone: Safari отправлял Origin: null; пользователь подтвердил успешное сохранение после исправления. Личный ключ в пакет и журналы не включался.
+Ниже сохранён отчёт предыдущего кандидата. Его сравнение на прогретом кэше
+не подтверждает холодную скорость и не является результатом 1.0.8.
 
-Нативный загрузчик запустил /flashdata/plugins/shell_ext/main.php, модуль Дуплекса подтвердил активацию. Визуально проверены графические названия «Обсессия», «Одиссея», «Настоящая боль», «День разоблачения», оба рейтинга, технические изображения и контурная 4K. Обложки в сетке и ленте скруглены. Серая полоса скрыта отдельно от списка категорий; проверены категории и переход из ленты в новую карточку фильма.
+# Дуплекс 1.0.7 — проверка кандидата
 
-Панель предпросмотра имеет отдельный идентификатор для каждого содержимого, как в принятой Медиатеке. Фоновая загрузка русских логотипов работает независимо от запросов Кинопоиска; в штатной r25 применяется повторный запрос панели после готовности кэша. Общая конфигурация AIOMetadata взята из опубликованного catalog.php проекта Melange; это не личный API-ключ.
+Дата: 28 декабря 2026 года. Статус: кандидат, не опубликованный готовый релиз.
 
-Проверен перенос и точный возврат существовавшей копии оболочки из dune_plugins. Файлы ТВ перенаправлены к текущей прошивке; обработчики ТВ в автоматических проверках остаются неизменными. Этот результат не подтверждает воспроизведение всех телеканалов или совместимость всех моделей.
+## Причины и изменения
 
-Автоматические проверки: 89 проверок интерфейса, телефона, метаданных и интеграции; 25 проверок жизненного цикла; 9 проверок аварийного отката; 6 проверок регистрации. Они запускаются также штатным PHP 5.3.6 устройства в изолированных каталогах. Проверяются точные патчи текущей прошивки и ARM-обработчик маски. Обычная установка итогового ZIP и все варианты повторной установки поставщиков требуют отдельного ручного теста.
+Начало сериала: намерение запустить первый эпизод терялось в сериализованном callback выбора поставщика. Исправлен внешний маршрут и вложенный JSON callback. После получения реального каталога выбирается первый доступный эпизод первого положительного сезона; сезон 0 исключён из автоматического начала. Ручной выбор, сохранённая позиция и переход после более 98% сохранены.
 
-Открытое замечание: запись экрана подтверждает штатное затемнение при смене фанарта в ленте. В эту сборку не включены варианты, вызывавшие неполную перерисовку. Обратная пагинация отзывов проверяется тестами до семи отзывов на страницу; визуальная проверка чтения реальных отзывов проведена отдельно, переход назад требует завершения проверки на устройстве.
+Графика: штатный предварительный просмотр ожидал полные связи объекта. Разные этапы меняли адреса локального и удалённого логотипа; подготовка файла после первого показа не обновляла закэшированное штатное описание элемента. Введён общий резолвер с приоритетом Дуня, TMDb, Кинопоиск, постоянный адрес подготовленного изображения с первого показа и отдельный worker. Фанарт, маска и логотип собираются в один JPEG, как в изученной цепочке Melange. Готовая карточка использует тот же локальный JPEG. Привязки отдельных элементов и адресные обновления заголовка не инвалидируют фон ленты. Исходный фанарт хранится отдельно от готового изображения: повторная подача готового CGI-фона на вход композитору исключена.
 
-## Исходный протокол 0.1.0
+Используется собственный кэш и готовые исходные изображения штатного кэша Дуни. Запросы дедуплицируются; для отображаемого объекта зарезервирован слот, подготовка соседей не занимает его. Устаревшие активные сетевые обходы прежнего механизма отключены. Неудачный запрос не сохраняет картинку ошибки по постоянному адресу. Для нейтральных чёрных логотипов исправлен контраст, цветовые акценты и прозрачность сохраняются.
 
-# Проверка 0.1.0 — 25 декабря 2026
+## Melange и серверная зависимость
 
-Это первая сборка для ручной установки. Она ещё не проходила штатную установку
-и визуальную проверку Дуплекса на устройстве пользователя.
+Изучены установленный клиент Melange (catalog.php, view_catalog.php, parse.php) и открытый серверный addon/lib/posterCache/card.ts AIOMetadata, ревизия 3a012fd4ca9f0688b744b7369b750f0e8dcebc59. Автор — a1d4r, ссылки и уведомления приведены в NOTICE.md.
 
-Проверено автоматически:
+Серверный компонент доступен, но готовый endpoint использует геометрию Melange и ограничения известных логотипов. Дуплекс повторяет последовательность подготовки и кэширования своим локальным ARM-обработчиком с геометрией Дуплекса. Это архитектурная адаптация, а не утверждение о буквальном копировании GPL-сервера. Постоянно работающий компьютер и отдельный сервер композиции не требуются. Получение отсутствующих исходных изображений зависит от их поставщиков.
 
-* Синтаксис 31 PHP-файла средствами PHP 5.3 на компьютере.
-* 55 проверок интерфейса и интеграции: карточка фильма, окно информации,
-  прокрутка и P+/P−, редактор, сохранение неизвестных полей штатной записи,
-  разные native ID версий фильма, сезоны и серии, одноразовая передача ключа,
-  QR, живой выбор поставщиков и неизменность результатов обработчиков ТВ.
-* Эти проверки повторены штатным PHP 5.3.6 новой Pro 8K Plus во временном каталоге,
-  с настоящим классом `MediaURL` из её прошивки.
-* 25 проверок активации и отката на устройстве: смена исходников прошивки,
-  изменение зависимости, повторные установки и отключения, чужая подмена,
-  посторонний файл, сохранение истории и соседнего плагина, полная очистка.
-* 9 проверок восстановления после искусственного сбоя: до замены, после переноса
-  старого каталога и после установки новой пары файлов.
-* Из текущего системного `shell_ext` устройства во временном каталоге сформированы
-  оба патча, проверены синтаксис, принадлежность, контрольные суммы и живые ссылки
-  на штатные ресурсы, включая ТВ. Затем подмена и временные данные удалены.
-* Go-тесты проверяют симметрию и сглаживание круговой маски, прозрачность,
-  скруглённые обложки и сохранение пропорций при заполнении изображения.
-  Пересобранный ARM64-обработчик запущен на устройстве и создал PNG 240×360.
-* Иконка переведена из пользовательского WebP в PNG с побайтовым совпадением RGBA.
-* В публичном пакете нет файлов персональных настроек, ключа Кинопоиска,
-  ключей cbilling, персонального адреса стороннего metadata-сервиса или файлов прошивки.
+## Сравнение на одной Дуне
 
-На реальной Дуне не создавались `flashdata/plugins/duplex` и
-`flashdata/plugins/shell_ext`; интерфейс не перезапускался. Проверки проводились
-под отдельным временным корнем. Исходная рабочая Дуня не изменялась.
+Одинаковая сеть, те же четыре объекта: «Одиссея» (2026), «Дьявол носит Prada 2», «День разоблачения», «Обсессия». Дуплекс: «Моя коллекция / Недавно добавленные». Melange: «На диске». Три перехода вправо, три влево, два повтора: 12 переходов для каждого плагина. Интервал команд 2,2 секунды. Исходные изображения и изображения показа прогреты. Это не замер холодной сети.
 
-После ручной установки требуется проверить:
+Метод: Android screenrecord, 20 кадров в секунду, tools/measure_artwork_frames.py. Начало — первый кадр с новой рамкой выделения. Появление — 50% изменения ярких штрихов правильного нового логотипа; полное проявление — 95%. Готовность фанарта — средняя разница области с установившимся кадром менее 2 уровней RGB. Кадры проверены визуально, включая контраст Prada. Временная дискретность 50 мс.
 
-1. Точку входа в Настройках, иконку без бейджа, QR и сохранение личного ключа.
-2. Включение, фактическое принятие подмены загрузчиком и активацию после перезапуска.
-3. Сетки и ленты Фильмов/Сериалов, скругления, отсутствие полосы слева,
-   совпадение верхней части экрана при переходе в карточку.
-4. Карточки, редактор, актёров, отзывы, факты, сезоны и серии; реальные источники
-   просмотра, возврат после просмотра, избранное и историю.
-5. Неизменность внешнего вида и воспроизведения ТВ.
-6. Повторную установку ZIP и взаимодействие с повторной установкой online_movies.
-7. Выключение, полную очистку, перезапуск и последующее удаление обычным способом.
+| Показатель | Melange | Дуплекс 1.0.7 |
+|---|---:|---:|
+| Появление названия, медиана | 650 мс | 550 мс |
+| Появление названия, максимум | 700 мс | 600 мс |
+| Полное проявление названия, медиана | 900 мс | 725 мс |
+| Полное проявление названия, максимум | 950 мс | 800 мс |
+| Установившийся фанарт, медиана | 975 мс | 750 мс |
+| Установившийся фанарт, максимум | 1000 мс | 850 мс |
 
-Проверка процедур с имитацией не подтверждает реальное воспроизведение или работу
-загрузчика подмен. Совместимость RTD1619/1619DR и всех вариантов прошивки r24+
-в этой версии не подтверждена аппаратными тестами.
+В предварительном прогоне 1.0.7 был выброс 1600 мс; после него сделан повтор окончательной реализации на 12 переходах. Прежнее промежуточное утверждение о равной скорости по четырём переходам не используется как итоговый результат.
+
+Сопоставимого инструментального прогона 1.0.5 в окончательных условиях нет; числовой результат для неё не придуман. Таблица подтверждает только данный сценарий готового кэша и не доказывает отсутствие задержек во всех сервисах и на холодной загрузке.
+
+## Фактические проверки и ограничения
+
+На реальной Дуне подтверждён запуск непросмотренного сериала «11.22.63» через автоматический онлайн-источник: S01E01, без окна выбора сезона и эпизода; состояние player — playing, позиция 27 секунд. После проверки воспроизведение остановлено. Отдельно проверены открытие карточки «Одиссеи» и возврат в ленту: графическое название сохраняется в обоих состояниях. В двух временных профилях PHP построение карточки заняло 338 и 143 мс; это время серверной функции, а не сопоставимый многократный замер времени появления названия на экране. Временная инструментализация удалена из установленного файла и в пакет не входит.
+
+Пройдены 305 проверок на хосте, 343 проверки через PHP установленной прошивки, 42 проверки синтаксиса PHP и 5 тестов Go. Автоматические проверки выполняются на хосте и через PHP установленной прошивки. Тесты порога 98%, границы сезонов, специальных материалов, сериализованных callback и разных пространств идентификаторов — изолированные проверки; они не означают воспроизведения каждого сценария на устройстве. Патчер проверяется с текущими файлами прошивки в отдельном временном каталоге: ровно две изменённые копии, ссылки на штатный ТВ, повторное применение и восстановление.
+
+Не завершён полный ручной прогон всех онлайн-сервисов, всех фильмографий, похожих, холодной загрузки, быстрого листания и всех сочетаний resume. Совместимость с Realtek 1619 на физическом аппарате не проверена. Полная совместимость с «Иконками Андроида» не объявляется подтверждённой только по наличию неповреждённых плиток. По этой причине 1.0.7 не включена в публичный канал автообновления и не объявляется окончательным релизом.
+
+Предыдущая установленная сборка и её файлы сохранены для отката. Записи экрана и подробные журналы находятся в рабочем каталоге проверки и в установочный архив не включаются.
+
+Авторство пользователя: только Juniperus_communus. Личный ключ Кинопоиска не входит в пакет. Сторонние уведомления сохранены.

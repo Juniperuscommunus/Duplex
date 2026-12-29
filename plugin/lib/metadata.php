@@ -91,6 +91,13 @@ class CbmlMetadata {
             return $value;
         }
     }
+    public function resolveNative($d){
+        $names=self::names($d);if(!$names)return array();
+        try{$reply=$this->request(array('type'=>self::isSeries($d)?'series':'single','names'=>$names,'count'=>20));
+            if(cbml_get($reply,'code')!==100)return array();$records=cbml_get($reply,'result',array());
+            return self::isSeries($d)?self::chooseSeries($d,$records):self::choose($d,$records);
+        }catch(Exception $e){return array();}
+    }
     private function request($payload) {
         if ($this->transport) return call_user_func($this->transport,$payload);
         $auth = @file_get_contents($this->base.'/tmp/dune_auth.txt');

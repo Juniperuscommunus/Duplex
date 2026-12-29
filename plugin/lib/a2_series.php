@@ -111,7 +111,7 @@ class CbmlA2Series extends CbmlA2 {
   $this->card['is_series']=true;$this->card['title_verified']=!empty($raw['id']);$this->card['seasons']=$seasons;$this->card['name']=CbmlMetadata::seriesTitle($d['name']);
   if(!empty($this->card['directors'])){$headerNames=array();foreach(array_slice($this->card['directors'],0,3) as $p)$headerNames[]=$p[0];$this->card['director']=implode(', ',$headerNames);}
   $logo=CbmlA2SeriesSource::image(array(cbml_get(cbml_get($raw,'imgLogo',array()),'ru','')));
-  if($logo){$local=CbmlA2Source::cachedLogo($this->data,$logo,1400,false);$this->card['logo']=$local!==''?$local:$logo;}
+  $this->card=DuplexArtwork::select($this->data,$this->card,$meta);
   $related=DuplexNative::recommendations($raw);if($related)$this->card['similar']=$related;
   $this->card=CbmlA2Editor::apply($this,$this->card);if($store)CbmlStore::write($this->path,$this->card);return $result;
  }
@@ -126,7 +126,7 @@ class CbmlA2Series extends CbmlA2 {
  function seasonData($index=null){$s=$this->seasons();return cbml_get($s,$index===null?$this->seasonIndex:$index,array());}
  function episodes(){return cbml_get($this->seasonData(),'episodes',array());}
  function rowCounts(){return array(8,count(cbml_get($this->card,'cast',array())),count($this->seasons())>1?count($this->seasons()):0,count($this->episodes()),count(cbml_get($this->card,'similar',array())),count($this->reviews()),min(7,count($this->facts())));}
- function serialState(){return json_encode(array($this->pos[0],$this->pos[1],$this->seasonIndex,$this->viewOffset,$this->seenRevision,CbmlA2Reviews::offset($this)));}
+ function serialState(){return json_encode(array($this->pos[0],$this->pos[1],$this->seasonIndex,$this->viewOffset,$this->seenRevision,CbmlA2Reviews::offset($this),$this->hadBackdrop,$this->preparedScene()));}
  function stateAction($action){
   if(!is_array($action))return $action;
   if(cbml_get($action,'handler_string_id')==='change_gcomps'){$action['data']['sel_state']=$this->serialState();if(isset($action['data']['post_action']))$action['data']['post_action']=$this->stateAction($action['data']['post_action']);}
@@ -246,7 +246,7 @@ class CbmlA2Series extends CbmlA2 {
   if($this->pid)return parent::input($key,$catalog);list($row,$x)=$this->pos;
   if(in_array($key,array('left','right','down','up'),true))return $this->move($key);
   if($key==='play'&&$row===3){$ep=cbml_get($this->episodes(),$x,array());return $ep?$this->nativeEpisode($ep['season'],$ep['number']):null;}
-  if($key==='enter'&&$row===0){$keys=array('play','trailers','favorite','watched','info','edit','art','extras');$key=$keys[$x];}
+  if($key==='enter'&&$row===0){$specs=self::buttonSpecs();$key=$specs[$x][0];}
   if($key==='enter'){
    if($row===2)return CbmlA2Window::open($this,'season',$x);
    if($row===3){$ep=cbml_get($this->episodes(),$x,array());return $ep?$this->nativeEpisode($ep['season'],$ep['number']):null;}

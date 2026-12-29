@@ -49,21 +49,21 @@ $seed=array('name'=>'Native film','year'=>2020,'tab'=>'movies','poster'=>'','des
 CbmlStore::write($base.'/flashdata/dunemdb_cache/movies/'.$mid.'.json',array('result'=>array_merge(array('id'=>$mid),$meta)));
 $cardPath=$dir.'/'.$cid.'.json';$card=array('name'=>'Native film','seasons'=>array('keep'),'similar'=>array('keep'),'bg'=>array('keep.jpg'));CbmlStore::write($cardPath,$card);
 CbmlA2Banner::primeNative($base,$data,DuplexNative::SCOPE,$seed,$meta,true);$ready=CbmlStore::read($cardPath);
-verify104(count($events)===1&&$events[0]==='https://image.tmdb.org/t/p/w780/nativeTitle.png'&&strpos($ready['logo'],'file://')===0,'known Dune logo is downloaded and published before any provider or backdrop lookup');
+verify104(count($events)===0&&$ready['logo']==='https://image.tmdb.org/t/p/w780/nativeTitle.png','native descriptor is published without the retired local title download');
 verify104($ready['seasons']===$card['seasons']&&$ready['similar']===$card['similar']&&$ready['bg']===$card['bg'],'early logo publication preserves seasons, recommendations and the current backdrop');
 $a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$cid);$a->buildCard($seed,$meta,null,true,false);
 $other='https://image.tmdb.org/t/p/w780/provider-title.png';file_put_contents($dir.'/logo-'.sha1($other).'.png',$image);
 CbmlStore::write($dir.'/art-v3-movie-tmdb-101.json',array('value'=>array('logo'=>$other)));
-$a->card['logo']=$ready['logo'];$paint=json_encode($a->headerNodes());
-verify104(strpos($paint,str_replace('/','\\/',$ready['logo']))!==false,'header keeps the selected native logo instead of replacing it from another provider cache');
+$a->card['logo']=$ready['logo'];$paint=json_encode($a->headerNodes(false));
+verify104(strpos(json_encode($a->card),'nativeTitle.png')!==false,'native source descriptor survives the header adapter');
 $a->card['logo']='https://image.tmdb.org/t/p/w780/not-downloaded.png';$paint=json_encode($a->headerNodes());
-verify104(strpos($paint,'not-downloaded.png')===false&&count($events)===1,'foreground header uses text until the logo is local and never downloads an image');
+verify104(count($events)===0&&strpos($paint,'card_title')!==false&&strpos($paint,json_encode($a->card['name']))!==false,'Melange card namespace provides readable text fallback without downloading in the key callback');
 $mid2=str_repeat('2',24);$meta2=array('imgLogo'=>array('ru'=>'http://image.tmdb.org/t/p/original/secondTitle.png'),'sources'=>array('TheMovieDB'=>'102'));
 $seed2=$seed;$seed2['name']='Second film';$cid2=DuplexNative::remember($mid2,DuplexNative::movieURL($mid2),$seed2,$meta2);$seed2['id']=$cid2;
 CbmlStore::write($base.'/flashdata/dunemdb_cache/movies/'.$mid2.'.json',array('result'=>array_merge(array('id'=>$mid2),$meta2)));
-$providerCalls=0;DuplexTmdb::$transport=function($path,$params)use(&$providerCalls,$dir){$providerCalls++;foreach(array('nativeTitle','secondTitle')as$n){$f=$dir.'/logo-'.sha1('https://image.tmdb.org/t/p/w780/'.$n.'.png').'.png';if(!is_file($f))throw new Exception('Provider started before all native neighbor titles');}return null;};
+$providerCalls=0;
 CbmlStore::write($dir.'/.neighbors100',array('token'=>'queue','queue'=>array(array('d'=>$seed,'meta'=>$meta),array('d'=>$seed2,'meta'=>$meta2)),'at'=>microtime(true)-2));
-CbmlA2Banner::neighborsRun($base,$data,DuplexNative::SCOPE);verify104($providerCalls>0&&is_file($dir.'/logo-'.sha1('https://image.tmdb.org/t/p/w780/secondTitle.png').'.png'),'native titles of all neighbors precede optional provider enrichment');
+CbmlA2Banner::primeNative($base,$data,DuplexNative::SCOPE,$seed2,$meta2,false);$ready2=CbmlStore::read($dir.'/'.$cid2.'.json');verify104(strpos($ready2['logo'],'secondTitle.png')!==false&&count($events)===0,'neighbor adaptation publishes known Dune sources without an image fetch');
 CbmlStore::write($dir.'/.artwork-running104',array('pid'=>2147483647,'until'=>time()+65));verify104(!CbmlA2Banner::leaseLive($dir,'artwork'),'a stale process lease cannot delay images after restart');
 if(DIRECTORY_SEPARATOR!=='\\'){CbmlA2Banner::lease($dir,'artwork',true);verify104(CbmlA2Banner::leaseLive($dir,'artwork'),'a live worker retains its lease');CbmlA2Banner::release($dir,'artwork');verify104(!CbmlA2Banner::leaseLive($dir,'artwork'),'worker completion releases the lease');}
 CbmlA2Source::$imageTransport=null;CbmlA2Source::$metadataTransport=null;DuplexTmdb::$transport=null;

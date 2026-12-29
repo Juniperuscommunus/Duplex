@@ -11,7 +11,22 @@ class CbmlA2Images {
   $p=self::root().'/bin/a2_image_'.$name;return $name&&is_executable($p)?$p:'';
  }
  static function enabled(){if(self::$enabled!==null)return self::$enabled;return self::$enabled=(getenv('FS_PREFIX')!==''&&self::binary()!=='');}
+ static function nativeCache($url,$logo=false){
+  $p=@parse_url($url);if(!is_array($p)||!isset($p['scheme'],$p['host'],$p['path'])||isset($p['query'])||isset($p['fragment'])||isset($p['port'])||isset($p['user'])||isset($p['pass']))return '';
+  if(!in_array(strtolower($p['scheme']),array('http','https'),true)||!preg_match('~^[A-Za-z0-9.-]+$~D',$p['host'])||!preg_match('~^/[A-Za-z0-9/_.-]+$~D',$p['path']))return '';
+  $paths=array($p['path']);if($logo&&strtolower($p['host'])==='image.tmdb.org'&&preg_match('~^/t/p/(?:original|w[0-9]+)/([A-Za-z0-9_-]+[.]png)$~D',$p['path'],$m))$paths=array_unique(array($p['path'],'/t/p/original/'.$m[1],'/t/p/w780/'.$m[1]));
+  $prefix=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/image_cache/main/';
+  foreach($paths as$path)foreach($p['scheme']==='https'?array('s.','h.'):array('h.','s.')as$scheme){
+   $file=$prefix.$scheme.$p['host'].str_replace('/','@2F',$path);
+   if(is_file($file)&&filesize($file)>24){$h=@fopen($file,'rb');$magic=$h?fread($h,12):'';if($h)fclose($h);
+    if(substr($magic,0,2)==="\xff\xd8"||substr($magic,0,8)==="\x89PNG\r\n\x1a\n"||substr($magic,0,3)==='GIF'||substr($magic,0,4)==='RIFF')return $file;
+   }
+  }return '';
+ }
  static function source($url,$validate=true){
+  $main=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/image_cache/main/';
+  if(strpos($url,'file://'.$main)===0&&preg_match('~^[hs][.][A-Za-z0-9@._=-]+$~D',substr($url,strlen('file://'.$main)))){$file=substr($url,7);return !$validate||is_file($file)?$file:'';}
+  $native=self::nativeCache($url);if($native)return $native;
   if(preg_match('~^plugin_file://(?:%duplex%/)?a2/([a-z0-9_-]+\.png)$~D',$url,$m))return self::root().'/a2/'.$m[1];
   $people=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/duplex_people_favorites/';if(strpos($url,'file://'.$people)===0&&preg_match('~^duplex-[a-f0-9]{24}/photo[.]png$~D',substr($url,strlen('file://'.$people)))){$local=substr($url,7);return is_file($local)?$local:'';}
   if(substr($url,0,7)==='file://'&&class_exists('CbmlA2Editor')){$local=CbmlA2Editor::localImage(substr($url,7),$validate);if($local)return substr($local,7);}

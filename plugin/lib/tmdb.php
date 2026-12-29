@@ -92,7 +92,7 @@ class DuplexTmdb {
         if(!empty($r['genres'])){$meta['genres']=array();foreach($r['genres']as$g)$meta['genres'][]=$g['name'];}
         $meta['people']=self::people($dir,$r,cbml_get($native,'people',array()));
         $bg=self::image(cbml_get($r,'backdrop_path',''),'w1280');if($bg)$meta['imgBackdrops']=array_values(array_unique(array_merge(cbml_get($native,'imgBackdrops',array()),array($bg))));
-        $logos=cbml_get(cbml_get($r,'images',array()),'logos',array());foreach($logos as$l)if(empty($meta['imgLogo']['ru'])&&cbml_get($l,'iso_639_1')==='ru'){$meta['imgLogo']['ru']=self::image($l['file_path'],'w500');break;}
+        $logos=cbml_get(cbml_get($r,'images',array()),'logos',array());foreach($logos as$l)if(empty($meta['imgLogo']['ru'])&&cbml_get($l,'iso_639_1')==='ru'){$meta['imgLogo']['ru']=self::image($l['file_path'],'w500');$meta['_duplex_logo_source']='tmdb';break;}
         $poster=self::image(cbml_get($r,'poster_path',''),'w342');if($poster&&empty($meta['imgPoster']['ru']))$meta['imgPoster']['ru']=$poster;
         $meta['tmdb_details']=$r;return $meta;
     }
@@ -138,10 +138,17 @@ class DuplexTmdb {
         foreach(array('budget'=>'Бюджет','revenue'=>'Сборы')as$k=>$label)if(!empty($r[$k]))$facts[]=array($label,number_format($r[$k],0,',',' ').' USD');
         return $facts;
     }
-    static function person($dir,$pid,$online=true){
+    static function person($dir,$pid,$online=true,$job=0){
         $map=CbmlStore::read($dir.'/tmdb-credit-'.$pid.'.json');if(empty($map['id']))return null;
         $r=self::cached($dir,'/person/'.$map['id'],array('language'=>'ru-RU','append_to_response'=>'combined_credits'),$online);if(!$r)return null;
-        $films=array();foreach(cbml_get(cbml_get($r,'combined_credits',array()),'cast',array())as$m){$title=cbml_get($m,'title',cbml_get($m,'name',''));$img=self::image(cbml_get($m,'poster_path',''),'w342');if($title&&$img)$films[]=array($title,$img,null,'',0);}
+        $films=array();$job=(int)$job;$credits=cbml_get($r,'combined_credits',array());$works=$job?cbml_get($credits,'crew',array()):cbml_get($credits,'cast',array());$seen=array();
+        foreach($works as$m){
+            if($job===1&&cbml_get($m,'job')!=='Director')continue;
+            if($job===2&&!in_array(cbml_get($m,'job'),array('Writer','Screenplay','Story','Teleplay','Creator'),true))continue;
+            $type=cbml_get($m,'media_type','movie');$id=(string)cbml_get($m,'id','');if(!ctype_digit($id)||!in_array($type,array('movie','tv'),true)||isset($seen[$type.':'.$id]))continue;
+            $title=cbml_get($m,'title',cbml_get($m,'name',''));$img=self::image(cbml_get($m,'poster_path',''),'w342');$date=cbml_get($m,'release_date',cbml_get($m,'first_air_date',''));$year=(int)substr($date,0,4);
+            if($title&&$img){$seen[$type.':'.$id]=true;$films[]=array($title,$img,null,'',$year,array('source'=>'tmdb','type'=>$type,'id'=>$id,'name'=>$title,'description'=>cbml_get($m,'overview','')));}
+        }
         return array('name'=>cbml_get($r,'name',$map['name']),'original'=>'','photo'=>self::image(cbml_get($r,'profile_path',''),'w342'),'facts'=>cbml_get($r,'biography',''),'info'=>cbml_get($r,'birthday',''),'films'=>array_slice($films,0,10));
     }
 }

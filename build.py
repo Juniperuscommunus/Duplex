@@ -23,7 +23,7 @@ def verify(php):
     for test in sorted((ROOT / 'tests').glob('test_*.php')):
         env = os.environ.copy()
         env['DUPLEX_LINT_PHP'] = str(Path(php).resolve()) if Path(php).is_file() else (shutil.which(php) or php)
-        test_php = [php, '-n'] if os.name == 'nt' else [php]
+        test_php = [php, '-n', '-d', 'extension=' + str(Path(php).parent / 'ext' / 'php_mbstring.dll'), '-d', 'auto_prepend_file=' + str(ROOT / 'tests' / 'host_sdk.php')] if os.name == 'nt' else [php]
         print(run(test_php + [test, test_plugin], env=env), end='')
         if test.name == 'test_lifecycle.php' and os.name != 'nt':
             for point in ['prepared', 'retired', 'installed']:
@@ -49,6 +49,10 @@ def verify(php):
             assert not re.search(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', scanned, re.I), f'Credential-like literal: {p}'
             assert 'protected-api.com' not in text and 'aiometadata.elfhosted.com' not in text
     print(f'PHP syntax: {len(files)} files; manifest and public-package checks passed')
+    for p in [ROOT / 'README.md', ROOT / 'NOTICE.md', ROOT / 'LICENSE', *PLUGIN.rglob('*')]:
+        if p.is_file() and (p.suffix in {'.php', '.json', '.xml', '.sh', '.md', '.txt'} or p.name == 'LICENSE'):
+            text = p.read_text(encoding='utf-8-sig')
+            assert not re.search(r'(?i)[a-z]:[\\/](?:Users|Documents and Settings)[\\/]|/Users/|/home/[^/\s]+/', text), f'Personal workstation path in {p.name}'
 
 def native(go):
     src = ROOT / 'native/a2_image'

@@ -8,7 +8,7 @@ class DuplexShellPlugin extends MainPlugin {
     function __construct(){
         parent::__construct();
         $p=new DuplexPaths(null,dirname(dirname(__FILE__)));$s=DuplexStore::read($p->data.'/state.json',array());
-        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse15';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
+        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse29-cached-overview';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
         DuplexStore::write($p->data.'/active.json',array('integration'=>duplex_get($s,'integration'),'pid'=>getmypid(),'at'=>time()));
     }
     private function ownURL($url){return is_string($url)&&($url==='duplex_people'||strpos($url,'a2v19:')===0||strpos($url,'a2e19:')===0||strpos($url,'a2w:')===0);}
@@ -27,11 +27,15 @@ class DuplexShellPlugin extends MainPlugin {
         $cache=DunemdbCache::get_instance();$movie=$cache->get_short_movie(HD::get($u,'movie_id',''));
         if(!$movie)throw new Exception('NATIVE_MISSING');
         list($d,$meta)=DuplexNative::record($movie,$url);$data=DuplexNative::data();@unlink($data.'/people-origin.json');
-        CbmlA2Load::begin(rtrim(getenv('FS_PREFIX'),'/'),$data,new DuplexApi(),$d,$meta,DuplexNative::catalog());
+        CbmlA2Load::begin(rtrim(getenv('FS_PREFIX'),'/'),$data,new DuplexApi(),$d,$meta,array('items'=>array($d['id']=>$d),'tabs'=>array()));
         $a=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$d['id'],array('parent_sel_state'=>$sel));
-        $nativeLogo=CbmlPreview::seriesLogo($meta);if($nativeLogo)$a->card['logo']=$nativeLogo;
+        $nativeLogo=CbmlPreview::seriesLogo($meta);if($nativeLogo){$a->card['logo']=$nativeLogo;$a->card['_logo_source']='dune';}$a->card=DuplexArtwork::select($a->data,array_merge($a->card,array('_native_id'=>$a->mid)),$meta);
         /* Keep the selected ribbon artwork when fuller native data arrives. */
-        $shown=CbmlStore::read($data.'/browse.json');$bg=cbml_get($shown,'bg','');if((string)cbml_get($shown,'cid')===(string)$d['id']&&is_string($bg)&&$bg!==''){$a->card['bg']=array_values(array_unique(array_merge(array($bg),cbml_get($a->card,'bg',array()))));$a->pref[0]=0;}
+        $shown=CbmlStore::read($data.'/browse.json');$bg=cbml_get($shown,'source_bg',cbml_get($shown,'bg',''));
+        /* Presentation URLs already contain the logo and mask. Feeding one back
+         * to the compositor would recursively request its own CGI endpoint. */
+        if(is_string($bg)&&strpos($bg,'/cgi-bin/plugins/duplex/card?')!==false)$bg='';
+        if((string)cbml_get($shown,'cid')===(string)$d['id']&&is_string($bg)&&$bg!==''){$a->card['bg']=array_values(array_unique(array_merge(array($bg),cbml_get($a->card,'bg',array()))));$a->pref[0]=0;}
         DuplexNative::applyTechnical($a,$d);DuplexNative::enrich($a,$movie);CbmlStore::write($a->path,$a->card);$v=$a->view();if(isset($u->path)){$v['data']['actions']['timer']=a2_key('paint_ready',$a->url);$v['data']['timer']=array('delay_ms'=>200);}return $v;
     }
     public function get_folder_view_v2($url,$sel,&$cookies){
@@ -50,9 +54,9 @@ class DuplexShellPlugin extends MainPlugin {
         $v=parent::get_folder_view_v2($url,$sel,$cookies);
         return DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;
     }
-    public function get_regular_folder_items($url,$from,&$cookies){if($url==='duplex_people')return DuplexPeopleFavorites::range();$v=parent::get_regular_folder_items($url,$from,$cookies);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;}
+    public function get_regular_folder_items($url,$from,&$cookies){if($url==='duplex_people')return DuplexPeopleFavorites::range();$v=parent::get_regular_folder_items($url,$from,$cookies);if($this->enabled()&&DuplexBrowse::movieList($this,$url)){DuplexBrowse::rememberRows($v,$url);return DuplexBrowse::covers($v);}return $v;}
     public function get_next_folder_view($url,&$cookies){$v=parent::get_next_folder_view($url,$cookies);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::watchView($v,$url):$v;}
-    public function get_folder_rows($url,$ids){$v=parent::get_folder_rows($url,$ids);return $this->enabled()&&DuplexBrowse::movieList($this,$url)?DuplexBrowse::covers($v):$v;}
+    public function get_folder_rows($url,$ids){$v=parent::get_folder_rows($url,$ids);if($this->enabled()&&DuplexBrowse::movieList($this,$url)){DuplexBrowse::rememberRows($v,$url);return DuplexBrowse::covers($v);}return $v;}
     public function handle_user_input(&$user_input,&$cookies){
         $in=DuplexNative::plain($user_input);$handler=cbml_get($in,'handler_id');$id=cbml_get($in,'control_id','');
         $s=DuplexStore::read(DuplexNative::data().'/state.json');
@@ -68,9 +72,20 @@ class DuplexShellPlugin extends MainPlugin {
         }
         if($handler==='duplex')return $this->duplexInput($in,$cookies);
         if($id==='enter'){$open=$this->quickOpen($user_input,$in);if($open)return $open;}
+        if($id==='plugin_rows_info_update'){$cached=DuplexBrowse::cachedInfo($in,$this);if($cached)return $cached;}
+        $launchIntent=isset($in['duplex_resume'])&&is_string($in['duplex_resume'])?json_decode($in['duplex_resume'],true):array();
+        $directDiscovery=false;
+        if(isset($in['duplex_resume'])&&in_array($id,array('play_online','play_local'),true))$directDiscovery=$id==='play_local'||!empty($in['ignore_play_action'])||!Suppliers::get_play_action(cbml_get($in,'sup_id'));
+        if($directDiscovery&&isset($in['duplex_resume'])&&in_array($id,array('play_online','play_local'),true)&&((int)cbml_get($in,'e',-1)<0||!empty($launchIntent['initial']))){
+            $start=DuplexPlayback::sourceStart(CurrentMovieFiles::get_instance(),$id==='play_online',cbml_get($in,'sup_id'));
+            if($start){$user_input->s=$start[0];$user_input->e=$start[1];$in['s']=$start[0];$in['e']=$start[1];}
+        }
         $a=parent::handle_user_input($user_input,$cookies);
+        if(isset($in['duplex_resume'])&&is_string($in['duplex_resume'])){$resume=json_decode($in['duplex_resume'],true);if(is_array($resume))$a=DuplexPlayback::decorate($a,$resume);}
         $parent=DuplexBrowse::parentURL($in);
-        if($id==='plugin_rows_info_update'&&$parent&&DuplexBrowse::movieList($this,$parent))return DuplexBrowse::info($a,$in,$this);
+        if($id==='plugin_rows_info_update'&&$parent&&DuplexBrowse::movieList($this,$parent)){
+            return DuplexBrowse::info($a,$in,$this);
+        }
         return $a;
     }
     private function quickOpen($native,$in){
@@ -82,7 +97,7 @@ class DuplexShellPlugin extends MainPlugin {
         $mid=HD::get($u,'movie_id','');if(!$mid||HD::get($u,'screen_id')!=='movie'||HD::get($u,'coll_id'))return null;
         $movie=DunemdbCache::get_instance()->get_short_movie($mid);if(!$movie)return null;
         /* Enter opens cached UI. Supplier discovery belongs to the Play action. */
-        return cbml_open(MediaURL::encode($u->to_array()),DuplexNative::text($movie->title));
+        list($d,$meta)=DuplexNative::record($movie,MediaURL::encode($u->to_array()),true);return DuplexNative::openCard($d['id']);
     }
     private function duplexInput($in,&$cookies){
         $id=cbml_get($in,'control_id','');$data=DuplexNative::data();$scope=DuplexNative::SCOPE;
@@ -99,19 +114,23 @@ class DuplexShellPlugin extends MainPlugin {
         if($id==='native_play'){
             $url=DuplexNative::url(cbml_get($in,'movie_id',''));$params=json_decode($url,true);
             /* Keep path/folder/tags/history and use the live registry; always show method choices. */
-            $params['s']=(int)cbml_get($in,'season',-1);$params['e']=(int)cbml_get($in,'episode',-1);
+            $cid=(string)cbml_get($in,'movie_id','');$entry=DuplexNative::entry($cid);if(strpos($entry['mid'],'duplex-tmdb-')===0)return cbml_message('В базе Дуни пока нет способа просмотра этого произведения.');
+            $card=CbmlA2::restore($data,$scope,'a2v19:'.$cid);$target=DuplexPlayback::forCard($card,empty($in['duplex_main'])?(int)cbml_get($in,'season',-1):-1,empty($in['duplex_main'])?(int)cbml_get($in,'episode',-1):-1);
+            $params['s']=$target['season'];$params['e']=$target['episode'];
             $playURL=MediaURL::encode($params);$u=MediaURL::decode($playURL);
             MainHelper::$stack->sync_current_folder($u,null);CurrentMovieFiles::get_instance()->sync_with_media_url($u);
             $cmf=CurrentMovieFiles::get_instance();$files=$u->e>=0?$cmf->get_episode_files($u->s,$u->e):$cmf->get_local_movie_files_by_ass_type(0);
             $wh=WatchHistory::get_instance()->get_movie_episode_items($u->movie_id);
+            $historyKey=$u->e<0?'all':$u->s.'x'.$u->e;if(($target['restart']||$target['advanced'])&&isset($wh[$historyKey])){$wh[$historyKey]=clone $wh[$historyKey];$wh[$historyKey]->pos=0;}
             $a=MainHelper::$movie_helper->get_choose_play_type_action(MovieHelper::filter_is_mc($u->filter),$u->movie_id,$u->s,$u->e,count((array)$files),true,false,null,HD::get($u,'play_filter'),MainHelper::$movie_screen,$wh);
+            $a=DuplexPlayback::decorate(DuplexPlayback::applyChoice($a,$target),$target);if(!empty($in['duplex_main'])){$known=DuplexPlayback::knownChoice($a,$target);if($known)$a=$known;}
             return self::nativeContext($a,$playURL);
         }
-        if($id==='banner_return')return null;
+        if($id==='banner_return')return DuplexBrowse::resume($this,$in);
         if($id==='favorite_toggle'||$id==='favorite_done')return DuplexMarks::input($in);
         if($id==='selected'){
             if(!preg_match('/^movie:([0-9]{1,12})/D',cbml_get($in,'selected_item_id',''),$m))return null;
-            $e=DuplexNative::entry($m[1]);return $e?cbml_open($e['url'],cbml_get(cbml_get($e,'seed',array()),'name','')):null;
+            return DuplexNative::openCard($m[1]);
         }
         if(strpos($id,'a2w_')===0){$w=new CbmlA2Window($data,$scope,cbml_get($in,'sheet',''),$in);return $w->input(substr($id,4),DuplexNative::catalog());}
         if(strpos($id,'a2_')===0){

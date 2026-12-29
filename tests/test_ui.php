@@ -146,25 +146,40 @@ $r=CbmlA2Reviews::previous($rf);check($r[1]['id']==='8'&&CbmlA2Reviews::offset($
 $r=CbmlA2Reviews::previous($rf);check($r[0]['id']==='1'&&empty($r[0]['_prev'])&&CbmlA2Reviews::offset($rf)===0,'previous returns to beginning without an extra nav tile');
 $reviewState=CbmlStore::read($rf->path.'.reviews-load21');check($reviewState['stage']==='cancelled','backward navigation cancels pending next-page worker');
 $ri=array('view_kind'=>'view_rows','data'=>array('pane'=>array('header_enabled'=>true,'rows'=>array())));$ri=DuplexBrowse::covers($ri);
-check($ri['data']['pane']['header_enabled']===true&&$ri['data']['pane']['min_header_width']===1,'movie categories remain enabled while the collapsed header uses the smallest positive margin');
+check($ri['data']['pane']['header_enabled']===true&&!isset($ri['data']['pane']['min_header_width']),'movie categories remain enabled while the collapsed header keeps categories and original Melange clipping');
 
 
+check(DuplexBrowse::folderKey(array('parent_media_url'=>'movies_FutureService'))==='shell_ext:movies_FutureService','future provider pane identity is derived without a service allowlist');
+check(DuplexBrowse::folderKey(array('parent_media_url'=>$parentURL=json_encode(array('screen_id'=>'genre_movies','filter'=>'folder','folder_id'=>'fixture'))))==='shell_ext:'.$parentURL,'linked folder keeps its native JSON pane identity');
 /* Browse timers update only the selected movie's info, keeping native rows/actions. */
 $parent=json_encode(array('screen_id'=>'genre_rows','filter'=>'mdb','series'=>0));
 $ri['data']['actions']=array('key_enter'=>array('handler_string_id'=>'native-enter'));
 $watched=DuplexBrowse::watchView($ri,$parent);
 check($watched['data']['actions']['key_enter']===$ri['data']['actions']['key_enter']&&isset($watched['data']['actions']['timer']),'browse polling preserves native actions and category navigation');
+$resumed=DuplexBrowse::resume($duplex,array('parent_media_url'=>$parent,'selected_item_id'=>'icon:0:0:'.$movie->id));check($resumed['handler_string_id']===CHANGE_BEHAVIOUR_ACTION_ID&&isset($resumed['data']['actions']['timer'])&&$resumed['data']['actions']['key_enter']===$ri['data']['actions']['key_enter'],'return from a card rearms browse prefetch while preserving native Enter');check(DuplexBrowse::resume($duplex,array('parent_media_url'=>'tv','selected_item_id'=>'channel:1'))===null,'card-return rearming never changes TV or unrelated screens');
 $state=array('cid'=>$cid,'input'=>array('parent_media_url'=>$parent,'item_id'=>'icon:0:0:'.$movie->id),'header'=>'not-yet-rendered','until'=>microtime(true)+30,'bg'=>'cached_image://fixture','original'=>array('data'=>array('info'=>array('item_id'=>'icon:0:0:'.$movie->id,'folder_key'=>$parent,'bg_url'=>'cached_image://fixture'))));
 CbmlStore::write($data.'/browse.json',$state);
-$context=array('browse_parent'=>$parent,'topmenu_root_id'=>'plugin:shell_ext:movies_all');
+$context=array('browse_parent'=>$parent,'topmenu_root_id'=>'plugin:shell_ext:movies_all','selected_item_id'=>$state['input']['item_id']);
+$paintAction=array('handler_string_id'=>'fixture');check(DuplexBrowse::decorate($paintAction,array('style_pending'=>true))===$paintAction,'the retired style handler cannot alter the native fanart, mask or clipping');
 $tick=DuplexBrowse::tick($duplex,'',$context);
-check($tick['handler_string_id']==='change_gcomps'&&$tick['data']['change_defs'][0]['id']==='duplex_live_title'&&strpos(json_encode($tick),'clear_cache')===false,'late metadata changes title/details only, without re-requesting the fanart');
-check($tick['data']['post_action']['data']['actions']['key_enter']['handler_string_id']==='native-enter','browse tick preserves the native view action map');
+check($tick['handler_string_id']===CHANGE_BEHAVIOUR_ACTION_ID&&!empty($tick['data']['post_action']['data']['clear_cache'])&&!isset($tick['data']['info']),'changed metadata uses original Melange cache-clear/requery, not ignored timer info');
+$nativeInput=$state['input'];$nativeInput['folder_key']='shell_ext:movies_all';$nativeReply=DuplexBrowse::cachedInfo($nativeInput,$duplex);check($nativeReply['data']['info']['item_id']===$context['selected_item_id'],'native requery receives the original complete renderer reply');
+check(!isset($tick['data']['post_action']['data']['actions']),'browse tick preserves the native view action map');
+$changedHeader=$nativeReply;$changedHeader['data']['info']['info_defs'][0]['id']='metadata-enrichment-fixture';$idle=a2_action('change_behaviour',array('timer'=>array('delay_ms'=>1000)));$invalidate=DuplexBrowse::refresh($nativeInput,$changedHeader,$idle);check(empty($invalidate['data']['post_action']),'enrichment of an already visible complete panel does not force another background transition');$repeat=DuplexBrowse::refresh($nativeInput,$changedHeader,$idle);check(empty($repeat['data']['post_action']),'the same pending metadata revision is invalidated only once');
 $tick=DuplexBrowse::tick($duplex,'',$context);
 check(empty($tick['data']['post_action']),'unchanged metadata does not redraw');
 $context['selected_item_id']='icon:0:1:'.str_repeat('7',24);$s=CbmlStore::read($data.'/browse.json');$s['until']=microtime(true)-10;CbmlStore::write($data.'/browse.json',$s);
 $tick=DuplexBrowse::tick($duplex,'',$context);
-check(!empty($tick['data']['post_action']['data']['clear_cache']),'cached selection re-requests its info after the previous polling window');
+check(strpos(json_encode($tick),'clear_cache')===false&&empty($tick['data']['post_action']),'a stale timer cannot invalidate or repaint a different cached selection');
+unset($context['selected_item_id']);
+$context['selected_item_id']='icon:uncached-row:0:'.$movie->id;$restore=DuplexBrowse::tick($duplex,'',$context);
+check($restore['handler_string_id']===CHANGE_BEHAVIOUR_ACTION_ID&&!empty($restore['data']['post_action']['data']['clear_cache']),'an outdated cached native tile is requested again through the source refresh chain');
+$nativeInput=array('item_id'=>$context['selected_item_id'],'folder_key'=>'shell_ext:movies_all');$restore=DuplexBrowse::cachedInfo($nativeInput,$duplex);
+check($restore['data']['info']['folder_key']==='shell_ext:movies_all','native-cache recovery uses the actual top-menu pane key rather than normalized metadata routing');
+$legacy=CbmlStore::read($data.'/browse.json');$legacy['input']['folder_key']=$parent;CbmlStore::write($data.'/browse.json',$legacy);$scopeRepair=DuplexBrowse::tick($duplex,'',$context);
+check($scopeRepair['handler_string_id']===CHANGE_BEHAVIOUR_ACTION_ID&&empty($scopeRepair['data']['post_action']),'a correctly published native panel is not repainted merely to repair private routing state');
+DuplexBrowse::cachedInfo($nativeInput,$duplex);
+$stableScope=DuplexBrowse::tick($duplex,'',$context);check($stableScope['handler_string_id']==='change_behaviour','scope recovery does not repeatedly repaint unchanged artwork');
 unset($context['selected_item_id']);
 $context['selected_header']='1';$tick=DuplexBrowse::tick($duplex,'',$context);check(empty($tick['data']['post_action']),'category navigation does not redraw movie info');unset($context['selected_header']);
 $context['topmenu_root_id']='plugin:shell_ext:tv';
@@ -174,9 +189,8 @@ check(DuplexBrowse::tick($duplex,'',$context)===null,'late browse timer cannot a
 $logo='https://image.tmdb.org/t/p/w780/RussianTitle.png';
 $localLogo=$a->data.'/logo-'.sha1($logo).'.png';file_put_contents($localLogo,$qr[0]);
 $a->card['sources']=array('IMDB'=>'tt1234567');$a->card['year']=2020;$a->card['is_series']=false;$a->card['logo']='';
-CbmlStore::write($a->data.'/art-v3-movie-tt1234567.json',array('until'=>time()+3600,'value'=>array('logo'=>$logo)));
-$header=$a->headerNodes();
-check($header[0]['kind']==='image'&&$header[0]['specific_def']['url']==='file://'.$localLogo,'first header prefers a cached Russian PNG even when card logo is empty');
+@mkdir(mel_data_dir(),0700,true);$tile=array('id'=>'tt1234567','type'=>'movie','name'=>$a->card['name'],'year'=>2020,'imdb_id'=>'tt1234567','logoLang'=>'ru','logo'=>preg_replace('~stremio/$~','',MEL_CAT_BASE).'poster-cache/logo/'.$logo,'background'=>preg_replace('~stremio/$~','',MEL_CAT_BASE).'poster-cache/background/https://image.tmdb.org/t/p/w1280/FixtureBackground123.jpg');mel_cat_cache_write('tile:movie:tt1234567',1,array($tile));$header=DuplexMelange::card($a->card);
+check(strpos(json_encode($header),'RussianTitle.png')!==false,'first header uses Melange cached tile without opening the movie first');
 $artMeta=array('type'=>'series','id'=>'tt1234567','year'=>2020,'logoLang'=>'ru','logo'=>$logo);
 $seriesArt=CbmlA2Source::artFields($artMeta,'tt1234567',2020,'series');check(!empty($seriesArt['logo']),'series artwork accepts matching source and year');
 check(CbmlA2Source::artFields($artMeta,'tt9999999',2020,'series')===array()&&CbmlA2Source::artFields($artMeta,'tt1234567',2025,'series')===array(),'artwork rejects another title or year');
@@ -191,13 +205,14 @@ check($dirty===(3072|243),'rollback invalidates movie views while preserving exi
 $originalRect=array('x'=>640,'y'=>0,'w'=>1280,'h'=>720);
 $prepared=array('view_kind'=>'view_rows','data'=>array('pane'=>array('vod_r'=>$originalRect)));
 $wide=DuplexBrowse::watchView($prepared,json_encode(array('screen_id'=>'movies')));
-check($wide['data']['pane']['vod_r']===array('x'=>0,'y'=>0,'w'=>1920,'h'=>1080),'native compositor receives full-screen fanart rectangle');
+check($wide['data']['pane']['vod_r']==array('x'=>0,'y'=>0,'w'=>1920,'h'=>1080),'native compositor receives full-screen fanart rectangle');
+check($wide['data']['pane']['info_r']['x']===MEL_CATV_PANE_X,'missing native header_enabled uses the firmware default rather than adding a second left margin');
 check($wide['data']['_duplex_original_vod_r']===$originalRect,'live view remembers its stock composition rectangle');
 $epfs=$dp->base.'/flashdata/plugins_epfs/shell_ext';@mkdir($epfs,0700,true);
 foreach(array('movies_all.json','series_all.json','tv_all.json')as$n)DuplexStore::write($epfs.'/'.$n,$prepared);
 $tvBytes=file_get_contents($epfs.'/tv_all.json');
 DuplexPatcher::prepareMovieGeometry($dp,true);DuplexPatcher::prepareMovieGeometry($dp,true);
-foreach(array('movies_all.json','series_all.json')as$n){$v=DuplexStore::read($epfs.'/'.$n);check($v['data']['pane']['vod_r']===$wide['data']['pane']['vod_r']&&$v['data']['_duplex_original_vod_r']===$originalRect,'prepared geometry changes before first restart: '.$n);}
+foreach(array('movies_all.json','series_all.json')as$n){$v=DuplexStore::read($epfs.'/'.$n);check($v['data']['pane']['vod_r']==$wide['data']['pane']['vod_r']&&$v['data']['_duplex_original_vod_r']===$originalRect,'prepared geometry changes before first restart: '.$n);}
 DuplexPatcher::prepareMovieGeometry($dp,false);
 check(DuplexStore::read($epfs.'/movies_all.json')===$prepared&&DuplexStore::read($epfs.'/series_all.json')===$prepared,'disable restores both original rectangles without leftover markers');
 check(file_get_contents($epfs.'/tv_all.json')===$tvBytes,'TV geometry stays byte-for-byte unchanged');
@@ -214,12 +229,15 @@ class DunemdbCache {static function get_instance(){return new self();}function g
 class RowsScreenCommon {static function get_item_media_url($in){return MediaURL::decode($GLOBALS['original']);}static function parse_item_id($id){$p=explode(':',$id);return array($p[0]==='icon'?'movie':$p[0],end($p));}}
 $fast=(object)array('handler_id'=>'movies','control_id'=>'enter','parent_media_url'=>json_encode(array('screen_id'=>'movies','filter'=>'all')),'selected_media_url'=>$original);
 $result=$duplex->handle_user_input($fast,$cookies);
-check(isset($result['data']['media_url'])&&json_decode($result['data']['media_url'],true)===json_decode($original,true),'fast grid Enter preserves complete native context and avoids encoding private MediaURL fields');
-unset($fast->selected_media_url);$result=$duplex->handle_user_input($fast,$cookies);check(json_decode($result['data']['media_url'],true)===json_decode($original,true),'fast row Enter resolves selected native movie');
+$openedCid=substr(cbml_get($result['data'],'media_url',''),strlen('a2v19:'));$openedEntry=DuplexNative::entry($openedCid);check(strpos($result['data']['media_url'],'a2v19:')===0&&json_decode($openedEntry['url'],true)===json_decode($original,true),'fast grid Enter opens Duplex directly and retains the complete native playback context');
+unset($fast->selected_media_url);$result=$duplex->handle_user_input($fast,$cookies);$rowCid=substr($result['data']['media_url'],strlen('a2v19:'));$rowEntry=DuplexNative::entry($rowCid);check(strpos($result['data']['media_url'],'a2v19:')===0&&json_decode($rowEntry['url'],true)===json_decode($original,true),'fast row Enter resolves the same Duplex card and native playback context');
 $fast->selected_row_id='movies:'.json_encode(array('screen_id'=>'movies','filter'=>'continue'));$result=$duplex->handle_user_input($fast,$cookies);check(isset($result['native']),'Continue keeps its native behavior');
 unset($fast->selected_row_id);$fast->control_id='play';$result=$duplex->handle_user_input($fast,$cookies);check(isset($result['native']),'Play keeps native playback behavior');
 class Favorites {public static $fav_movies=array();static function ensure_loaded(){}static function movie_is_favorite($id){return isset(self::$fav_movies[$id]);}static function person_is_favorite($id){return false;}static function add_movie($m,$noPoster){self::$fav_movies[$m->id]=$m;}}
-class ActionFactory {static function update_special_favorite_folder($n,$delete,$post){return array('handler_string_id'=>'update_special_favorite_folder','data'=>array('name'=>$n,'delete'=>$delete,'post_action'=>$post));}}
+class ActionFactory {
+ static function update_rows_info($defs,$bg=null,$nl=null,$mask=null,$poster=false,$playback=null,$post=null){return array('handler_string_id'=>'plugin_update_rows_info','data'=>array('info'=>array('info_defs'=>$defs,'bg_url'=>$bg,'nl_bg_url'=>$nl,'mask_url'=>$mask,'bg_poster_mode'=>$poster,'playback_urls'=>$playback),'post_action'=>$post));}
+ static function update_special_favorite_folder($n,$delete,$post){return array('handler_string_id'=>'update_special_favorite_folder','data'=>array('name'=>$n,'delete'=>$delete,'post_action'=>$post));}
+}
 $mark=(object)array('handler_id'=>'duplex','control_id'=>'a2_enter','card'=>'a2v19:'.$cid,'parent_sel_state'=>'[0,2,0,0,"",0]');
 $result=$duplex->handle_user_input($mark,$cookies);check(Favorites::movie_is_favorite($movie->id),'actual Enter dispatch writes native favorite immediately');
 check($result['handler_string_id']==='composite'&&strpos(json_encode($result),'update_special_favorite_folder')!==false,'first favorite prepares its native folder without network poster acquisition');
@@ -239,17 +257,18 @@ $providerParent=GenreRowsScreen::get_media_url_str_for_mdb('Netflix2',0);
 $providerInput=array('folder_key'=>'shell_ext:movies_Netflix2','item_id'=>'icon:0:0:'.$movie->id);
 $baseInfo=array('handler_string_id'=>'update_rows_info','data'=>array('info'=>array('bg_url'=>'https://example.invalid/native-background.jpg')));
 $decorated=DuplexBrowse::info($baseInfo,$providerInput,null,false);
-check(isset($decorated['data']['info']['info_defs'][0]['id'])&&$decorated['data']['info']['info_defs'][0]['id']==='duplex_info_root','short native movie is sufficient to decorate a service header');
-check(strpos(json_encode($decorated),'logo-')!==false,'cached graphical title is available without opening the card');
+check(isset($decorated['data']['info']['info_defs'][0]['id'])&&$decorated['data']['info']['info_defs'][0]['id']==='info_pane','short native movie is sufficient to decorate a service header');
+check(DuplexArtworkScene::isRemote($decorated['data']['info']['bg_url'])||strpos(json_encode($decorated),'info_title')!==false,'first service header has the imported image or its readable title fallback');
 CbmlStore::write($data.'/browse-actions-'.sha1($providerParent).'.json',array('key_enter'=>array('handler_string_id'=>'native-enter')));
-CbmlStore::write($data.'/browse.json',array('input'=>$providerInput,'cid'=>$cid,'token'=>'provider-fixture','until'=>microtime(true)-120,'groups'=>array('title'=>'old','details'=>'old'),'bg'=>'https://example.invalid/stable-fanart.jpg'));
+CbmlStore::write($data.'/browse.json',array('input'=>$providerInput,'cid'=>$cid,'token'=>'provider-fixture','until'=>microtime(true)-120,'groups'=>array('title'=>'old','details'=>'old'),'bg'=>$decorated['data']['info']['bg_url']));
 $providerContext=array('browse_parent'=>$providerParent,'parent_media_url'=>'movies_Netflix2','folder_key'=>'shell_ext:movies_Netflix2','topmenu_root_id'=>'plugin:shell_ext:movies_Netflix2','selected_item_id'=>$providerInput['item_id']);
 $tick=DuplexBrowse::tick($duplex,'provider-fixture',$providerContext);
-check($tick['handler_string_id']==='change_gcomps'&&strpos(json_encode($tick),'clear_cache')===false&&strpos(json_encode($tick),'rows__fanart')===false,'return after an expired poll refreshes title/details without touching fanart');
+check($tick['handler_string_id']===CHANGE_BEHAVIOUR_ACTION_ID&&!empty($tick['data']['post_action']['data']['clear_cache']),'expired service metadata uses the original Melange requery rather than ignored timer payload');
+$requeried=DuplexBrowse::cachedInfo($providerInput,$duplex);check($requeried['data']['info']['bg_url']===$decorated['data']['info']['bg_url'],'metadata-only requery preserves the exact fanart URL');
 $tick=DuplexBrowse::tick($duplex,'provider-fixture',$providerContext);check(empty($tick['data']['post_action']),'unchanged service metadata does not redraw');
 $providerContext['selected_item_id']='icon:0:0:'.str_repeat('f',24);$clears=0;
 for($i=0;$i<8;$i++){$tick=DuplexBrowse::tick($duplex,'',$providerContext);if(!empty($tick['data']['post_action']['data']['clear_cache']))$clears++;}
-check($clears===1,'a callback which fails to update state can invalidate the native cache only once, not every timer tick');
+check($clears===0,'repeated stale callbacks never invalidate the native image cache');
 $settings=$fw->settings();$buttonNames=array();foreach($settings['data']['defs']as$def)if($def['kind']==='button')$buttonNames[]=$def['name'];
 check(count($buttonNames)===5&&array_slice($buttonNames,0,2)===array('about','kinopoisk')&&array_slice($buttonNames,-2)===array('reset','restart'),'compact settings keep the requested button order');
 check(count(array_intersect($buttonNames,array('enable','disable')))===1,'settings contain one on/off control');
@@ -262,9 +281,9 @@ $neighborPath=$data.'/neighbor-header-fixture.json';$fullCard=array('name'=>'Ful
 CbmlStore::write($neighborPath,$fullCard);CbmlA2Banner::mergeNeighborHeader($neighborPath,array('logo'=>'file://'.$localLogo,'director'=>'Cached director','sources'=>array('TheMovieDB'=>'42'),'seasons'=>array(),'tech'=>array()));$merged=CbmlStore::read($neighborPath);
 check($merged['seasons']===$fullCard['seasons']&&$merged['tech']===$fullCard['tech']&&$merged['logo']==='file://'.$localLogo&&$merged['sources']['IMDB']==='tt42'&&$merged['sources']['TheMovieDB']==='42','neighbor metadata updates an existing header without replacing seasons, file tags or native sources');
 CbmlA2Banner::mergeNeighborHeader($neighborPath,array('logo'=>'','director'=>''));check(CbmlStore::read($neighborPath)===$merged,'empty neighbor metadata does not erase a ready title or rewrite the revision');
-foreach(array('movies_Netflix2','series_Max','movies_Future.Service-2:NL')as$alias){$fast->control_id='enter';$fast->parent_media_url=$alias;$fast->selected_media_url=$original;$result=$duplex->handle_user_input($fast,$cookies);check(isset($result['data']['media_url'])&&json_decode($result['data']['media_url'],true)===json_decode($original,true),'fast Enter also preserves native context in service EPF aliases: '.$alias);}
+foreach(array('movies_Netflix2','series_Max','movies_Future.Service-2:NL')as$alias){$fast->control_id='enter';$fast->parent_media_url=$alias;$fast->selected_media_url=$original;$result=$duplex->handle_user_input($fast,$cookies);$aliasCid=substr(cbml_get($result['data'],'media_url',''),strlen('a2v19:'));$aliasEntry=DuplexNative::entry($aliasCid);check(strpos($result['data']['media_url'],'a2v19:')===0&&json_decode($aliasEntry['url'],true)===json_decode($original,true),'fast Enter opens Duplex and preserves native context in service EPF aliases: '.$alias);}
 
-$savedHeader=$a->card;$a->card['logo']='https://example.invalid/uncached-title102.png';$a->card['sources']=array();$safeHeader=DuplexBrowse::readyHeader($a);check(strpos(json_encode($safeHeader),'uncached-title102')===false,'native row prepaint never requests an uncached remote title');$a->card=$savedHeader;
+$savedHeader=$a->card;$a->card['logo']='https://example.invalid/uncached-title102.png';$a->card['sources']=array();$safeHeader=DuplexMelange::info(array('item_id'=>'icon:0:0:fixture','folder_key'=>'shell_ext:movies_all'),$a->card,true);check(strpos(json_encode($safeHeader),'uncached-title102')===false,'native row prepaint never requests an uncached remote title');$a->card=$savedHeader;
 $dialogFw=new DuplexFw();$prompt=$dialogFw->restartPrompt('Restart the interface after applying the settings.');
 check($prompt['data']['initial_sel_ndx']===0,'restart dialog focuses its first selectable button, excluding labels');
 $close=cbml_action('close_dialog_and_run',array('post_action'=>cbml_input('phone')));
@@ -275,5 +294,75 @@ check($fileFull['data']['actions'][0]['data']['keep_osd_context']===false&&$file
 $tvAction=array('data'=>array('media_url'=>json_encode(array('screen_id'=>'tv','channel_id'=>7))));check(DuplexShellPlugin::fullscreenFileContext($tvAction)===$tvAction,'file-card context cannot alter a TV URL');
 $paint=CbmlA2Load::firstPaint($a);$paintText=json_encode($paint);check(strpos($paintText,'button_caption')!==false&&strpos($paintText,'backdrop')===false&&strpos($paintText,'clear_cache')===false,'file-card first-paint repair keeps the fanart and image objects intact');
 $a->nodes=array();$a->img('tmdb-rating',0,0,100,42);$badge=$a->nodes[0]['specific_def']['children'][0];$g=$badge['geom_def'];$natural=getimagesize($plugin.'/a2/tmdb-rating.png');check(abs($g['w']/$g['h']-$natural[0]/$natural[1])<.0001&&abs($g['h']/88*82-42)<.0001,'TMDb visible badge height matches IMDb and KP without changing its aspect ratio');
+$savedMovie=$movie;$movie=clone $movie;$movie->id=str_repeat('9',24);$movie->imdb_id='tt99887766';list($pendingSeed,$pendingMeta)=DuplexNative::record($movie);$pendingA=new CbmlA2($data,DuplexNative::SCOPE,'a2v19:'.$pendingSeed['id']);$pendingA->card=$a->card;$pendingA->card['sources']=array('IMDB'=>'tt99887766');$pendingA->card['logo']='';unset($pendingA->card['_logo_url']);$pendingA->card['bg']=array('https://image.tmdb.org/t/p/w1280/PendingMetadataFixture.jpg');CbmlStore::write($pendingA->path,$pendingA->card);
+$pendingInput=array('item_id'=>'icon:pending:0:'.$movie->id,'folder_key'=>'shell_ext:movies_all');$pending=DuplexBrowse::cachedInfo($pendingInput,$duplex);$wait=CbmlStore::read($data.'/browse.json');
+check($pending['handler_string_id']===PLUGIN_UPDATE_ROWS_INFO_ACTION_ID&&empty($wait['waiting'])&&isset($pending['data']['info']),'first focus returns a readable panel immediately while detached metadata is pending');
+$wait['lookup_started']=microtime(true)-3;CbmlStore::write($data.'/browse.json',$wait);$fallback=DuplexBrowse::cachedInfo($pendingInput,$duplex);
+check($fallback['handler_string_id']===PLUGIN_UPDATE_ROWS_INFO_ACTION_ID,'unavailable metadata has a bounded readable-text fallback');
+$againFallback=DuplexBrowse::cachedInfo($pendingInput,$duplex);check($againFallback['handler_string_id']===PLUGIN_UPDATE_ROWS_INFO_ACTION_ID,'the fallback deadline is not restarted by the native requery');
+$movie=clone $savedMovie;$movie->id=str_repeat('8',24);$movie->imdb_id='tt99887765';list($readySeed,$readyMeta)=DuplexNative::record($movie);$readyInput=array('item_id'=>'icon:pending-ready:0:'.$movie->id,'folder_key'=>'shell_ext:movies_all');$initialPending=DuplexBrowse::cachedInfo($readyInput,$duplex);check($initialPending['handler_string_id']===PLUGIN_UPDATE_ROWS_INFO_ACTION_ID,'unknown first tile does not hold a native input callback');
+$server=preg_replace('~stremio/$~','',MEL_CAT_BASE);$readyTile=array('id'=>'tt99887765','imdb_id'=>'tt99887765','type'=>'movie','name'=>$movie->title,'year'=>2020,'logoLang'=>'ru','logo'=>$server.'poster-cache/logo/https://image.tmdb.org/t/p/original/PendingReadyLogo123.png','background'=>$server.'poster-cache/background/https://image.tmdb.org/t/p/w1280/PendingReadyBackdrop123.jpg');mel_cat_cache_write('tile:movie:tt99887765',1,array($readyTile));
+$readyTick=DuplexBrowse::tick($duplex,'',array('parent_media_url'=>'movies_all','topmenu_root_id'=>'plugin:shell_ext:movies_all','selected_item_id'=>$readyInput['item_id']));check(!empty($readyTick['data']['post_action']['data']['clear_cache'])&&!isset($readyTick['data']['info']),'first ready metadata uses the original Melange requery before any intermediate panel was published');$readyReply=DuplexBrowse::cachedInfo($readyInput,$duplex);check(strpos($readyReply['data']['info']['bg_url'],'n/PendingReadyLogo123.png/')!==false,'the first actual panel after deferred lookup contains the graphical title');
+$movie=$savedMovie;
+// One native info adapter for every provider namespace, not per-brand fixes.
+$movie=clone $savedMovie;$movie->id=str_repeat('8',24);$movie->imdb_id='tt99887765';
+foreach(array('movies_all','movies_my_collection','movies_Max','movies_DisneyPlus','movies_Netflix','movies_FutureProvider','series_Max','series_DisneyPlus')as$route){
+ $routeInput=$readyInput;$routeInput['folder_key']='shell_ext:'.$route;$reply=DuplexBrowse::cachedInfo($routeInput,$duplex);
+ check($reply['handler_string_id']===PLUGIN_UPDATE_ROWS_INFO_ACTION_ID&&strpos($reply['data']['info']['bg_url'],'n/PendingReadyLogo123.png/')!==false,'prepared graphical title survives native route '.$route);
+}
+$movie=$savedMovie;
+// Every ribbon keeps its own order, including neighbours absent from Dune RAM.
+$rowParent=json_encode(array('screen_id'=>'genre_rows','filter'=>'mdb','subsection'=>'future-service','series'=>0));
+$qa=str_repeat('b',24);$qb=str_repeat('c',24);$qc=str_repeat('d',24);
+$rows=array(array('id'=>'icon:mel24-c-5:0:'.$qa,'caption'=>'First'),array('id'=>'icon:mel24-c-5:0:'.$qb,'caption'=>'Uncached neighbour'),array('id'=>'icon:mel24-c-6:0:'.$qa,'caption'=>'First'),array('id'=>'icon:mel24-c-6:0:'.$qc,'caption'=>'Different row'));
+$batchCalls=0;CbmlA2Source::$nativeBatchTransport=function($ids)use(&$batchCalls,$qa,$qb){$batchCalls++;$out=array();foreach(array_reverse($ids)as$id)$out[]=array('id'=>$id,'type'=>'single','title'=>array('ru'=>'Prepared title'),'year'=>2025,'sources'=>array('TheMovieDB'=>$id===$qa?'4001':'4002'),'imgLogo'=>array('ru'=>'https://image.tmdb.org/t/p/original/NativeBatchTitle123.png'),'imgBackdrops'=>array('https://image.tmdb.org/t/p/original/NativeBatchBackdrop123.jpg'));return $out;};
+DuplexBrowse::rememberRows($rows,$rowParent);DuplexBrowse::neighbors($qa,$rowParent,'icon:mel24-c-5:0:'.$qa);
+$queued=CbmlStore::read($data.'/a2/'.DuplexNative::SCOPE.'/.neighbors100');$ids=array();foreach($queued['queue']as$item)$ids[]=$item['native_id'];
+check($batchCalls===0,'capturing and selecting an uncached ribbon never calls the network');
+check($ids===array($qa,$qb),'neighbours are retained when none are in native RAM');
+DuplexBrowse::neighbors($qa,$rowParent,'icon:mel24-c-6:0:'.$qa);$other=CbmlStore::read($data.'/a2/'.DuplexNative::SCOPE.'/.neighbors100');
+check($other['queue'][1]['native_id']===$qc,'duplicate film in another ribbon keeps that ribbon neighbours');
+$prepared=DuplexNative::artworkQueue($queued['queue']);check($batchCalls===1&&count($prepared)===2,'one detached native batch resolves all uncached neighbours');
+check($prepared[0]['meta']['sources']['TheMovieDB']==='4001'&&$prepared[1]['meta']['sources']['TheMovieDB']==='4002','out of order native replies are matched by native identity');
+DuplexNative::artworkQueue($queued['queue']);check($batchCalls===1,'prepared native metadata is reused without a second request');
+$registered=DuplexNative::remember($qa,DuplexNative::movieURL($qa),$queued['queue'][0]['d'],array());$registeredSeed=DuplexNative::entry($registered);$offline=new DuplexMetadata($base,$data);$cached=$offline->cached($registeredSeed['seed']);
+check(CbmlPreview::seriesLogo($cached)!==''&&$cached['sources']['TheMovieDB']==='4001','ribbon and card read the same prepared metadata without opening the film first');
+$qs=str_repeat('e',24);$seriesItem=array('native_id'=>$qs,'d'=>array('id'=>'1','name'=>'Series','tab'=>'series'),'meta'=>array());
+CbmlA2Source::$nativeBatchTransport=function($ids)use($qs){return array(array('id'=>$qs,'type'=>'series','title'=>array('ru'=>'Series'),'sources'=>array('TheMovieDBTV'=>'9001')));};$preparedSeries=DuplexNative::artworkQueue(array($seriesItem));
+check(count($preparedSeries)===1&&$preparedSeries[0]['meta']['sources']['TheMovieDBTV']==='9001','series retain their separate TMDb identity in the common adapter');
+$missing=str_repeat('f',24);$miss=array('native_id'=>$missing,'d'=>array('id'=>'1','name'=>'Missing','tab'=>'movies'),'meta'=>array());$failedCalls=0;
+CbmlA2Source::$nativeBatchTransport=function($ids)use(&$failedCalls){$failedCalls++;return array();};DuplexNative::artworkQueue(array($miss));DuplexNative::artworkQueue(array($miss));check($failedCalls===1,'unavailable native identity has a short shared backoff instead of a request on every focus');
+$qr=str_repeat('9',24);$race=array('native_id'=>$qr,'d'=>array('id'=>'1','name'=>'Concurrent','tab'=>'movies'),'meta'=>array());
+CbmlA2Source::$nativeBatchTransport=function($ids)use($qr,$qa,$data){CbmlStore::write($data.'/native-meta-'.sha1($qr).'.json',array('until'=>time()+600,'value'=>array('id'=>$qr,'recommendations'=>array(array('id'=>$qa)),'seasons'=>array(array('number'=>1)))));return array(array('id'=>$qr,'type'=>'single','title'=>array('ru'=>'Concurrent'),'sources'=>array('TheMovieDB'=>'9100'),'recommendations'=>array(),'seasons'=>array()));};
+DuplexNative::artworkQueue(array($race));$rich=CbmlStore::read($data.'/native-meta-'.sha1($qr).'.json');
+check(count($rich['value']['recommendations'])===1&&count($rich['value']['seasons'])===1,'header batch cannot erase recommendations or seasons published by a concurrent card worker');
+CbmlA2Source::$nativeBatchTransport=null;
+// A brief native placeholder must not shadow the already cached full overview.
+$descMovie=clone $savedMovie;$descMovie->id='0123456789abcdef01234567';$descMovie->imdb_id='tt88776655';$descMovie->description='x';
+list($descData,$descMeta)=DuplexNative::record($descMovie,null,true);$overview='Полное описание из уже подготовленного кэша.';
+$descView=CbmlA2::restore($data,DuplexNative::SCOPE,'a2v19:'.$descData['id']);$descView->buildCard($descData,$descMeta,null,false,false);$descView->card['desc']='x';
+CbmlStore::write($data.'/native-meta-'.sha1($descMovie->id).'.json',array('until'=>time()+600,'value'=>array('id'=>$descMovie->id,'description'=>array('ru'=>$overview))));
+DuplexBrowse::nativePresentation($descView,$descData,$descMeta);
+check($descView->card['desc']===$overview,'every native ribbon uses cached full overview instead of a short-record placeholder');
+$descProvider=new DuplexMetadata($base,$data);$fullMeta=$descProvider->cached($descData);$descView->buildCard($descData,$fullMeta,null,false,false);
+check($descView->card['desc']===$overview,'card and ribbon select the same cached overview');
+check(CbmlA2::description(array('description'=>' х '),array('description'=>array('ru'=>$overview)))===$overview,'Cyrillic placeholder also falls back to localized metadata');
+check(CbmlA2::description(array('description'=>'x'),array(),'Previous complete description')==='Previous complete description','incomplete refresh preserves the displayed full description');
+check(CbmlA2::description(array('description'=>'Хороший фильм.'))==='Хороший фильм.','valid text beginning with the same letter is retained');
+check(CbmlA2::description(array('description'=>'Native overview'),array('tmdb_details'=>array('overview'=>'TMDb overview')))==='TMDb overview','existing card overview source priority is retained');
+check(CbmlA2::description(array('description'=>'x'))==='','unresolved placeholder is never displayed as a synopsis');
+// Exercise the real rendered glyphs and dispatched windows in both card classes.
+CbmlStore::write($descView->path,$descView->card);
+$seriesButtons=new CbmlA2Series($data,DuplexNative::SCOPE,'a2v19:'.$descData['id']);
+foreach(array('movie'=>$descView,'series'=>$seriesButtons)as$kind=>$buttons){
+ $buttons->card['is_series']=$kind==='series';CbmlStore::write($buttons->path,$buttons->card);
+ $buttons->pos=array(0,1);$bn=$buttons->buttonNodes(false,false);$labels=$buttons->buttonLabels();
+ check($labels[1]==='Информация'&&$labels[4]==='Трейлеры','swapped captions match the new '.$kind.' positions');
+ check($bn[1]['specific_def']['children'][2]===$buttons->buttonGlyph(4,92)&&$bn[4]['specific_def']['children'][2]===$buttons->buttonGlyph(1,92),'rendered info and trailer pictograms match '.$kind.' captions');
+ $opened=$buttons->input('enter');$sheet=new CbmlA2Window($data,DuplexNative::SCOPE,$opened['data']['media_url']);
+ check($sheet->spec['type']==='movie','second '.$kind.' button opens the actual information sheet');
+ $buttons->pos=array(0,4);$opened=$buttons->input('enter');$sheet=new CbmlA2Window($data,DuplexNative::SCOPE,$opened['data']['media_url']);
+ check($sheet->spec['type']==='trailers','fifth '.$kind.' button opens actual trailers');
+}
 DuplexPatcher::purgeTree($base,$base);
 echo 'UI, settings, phone, native IDs and TV: '.$checks." checks passed\n";

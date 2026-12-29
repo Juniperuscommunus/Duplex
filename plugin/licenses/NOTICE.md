@@ -1,7 +1,7 @@
 # Компоненты и обозначения
 
 * Интерфейс перенесён из принятой пользователем сборки Медиатеки A2 test22,
-  проекта Alexander Pogromsky / Juniperuscommunus. Код поставщика cbilling,
+  проекта Juniperus_communus. Код поставщика cbilling,
   его ключи и персональные настройки в Дуплекс не включены.
 * QR Code for PHP5, Copyright (c) 2009 Kazuhiko Arase, MIT. Исходные уведомления
   сохранены в `plugin/lib/qr`; текст MIT поставляется с плагином.

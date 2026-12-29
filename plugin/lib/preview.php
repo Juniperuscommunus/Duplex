@@ -55,7 +55,7 @@ class CbmlPreview {
         return false;
     }
     public static function seriesLogo($metadata) {
-        $logo=cbml_get(cbml_get($metadata,'imgLogo',array()),'ru','');
+        $logos=cbml_get($metadata,'imgLogo',array());$logo=is_string($logos)?$logos:'';if(is_array($logos))foreach(array('ru','ww','en')as$lang)if(!empty($logos[$lang])){$logo=$logos[$lang];break;}
         if(preg_match('~^https?://image\.tmdb\.org/t/p/(?:original|w[0-9]+)/([A-Za-z0-9_-]+\.png)$~iD',(string)$logo,$m))
             return 'https://image.tmdb.org/t/p/w780/'.$m[1];
         return CbmlMetadata::url($logo);
@@ -67,10 +67,8 @@ class CbmlPreview {
         $a=new CbmlA2($data,$scope,'a2v19:'.$id);$old=$a->card;$card=$a->buildCard($d,$metadata,null,CbmlMetadata::isSeries($d),false);
         if($old&&CbmlMatch::normalize(CbmlMetadata::seriesTitle($old['name']))===CbmlMatch::normalize(CbmlMetadata::seriesTitle($d['name'])))
             foreach(array('line','ratings','desc','director','directors','writers','cast','names','tech','language','spec')as $field)if(!empty($old[$field]))$card[$field]=$old[$field];
-        $logo=self::seriesLogo($metadata);
-        if(!$logo&&!CbmlMetadata::isSeries($d)&&$artDir){$art=CbmlA2Source::artwork($artDir,$metadata,(int)cbml_get($d,'year',0),900,false);$logo=cbml_get($art,'logo','');}
-        if($logo&&$artDir){$local=CbmlA2Source::cachedLogo($artDir,$logo,1400,false);$card['logo']=$local!==''?$local:$logo;}
-        $card['is_series']=CbmlMetadata::isSeries($d);$a->card=$card;$nodes=$a->headerNodes();
+        $card=DuplexArtwork::select($a->data,$card,$metadata,$old);
+        $card['is_series']=CbmlMetadata::isSeries($d);$a->card=$card;$nodes=$a->headerNodes(false);
         foreach($nodes as &$node){$g=&$node['geom_def'];$g['align_def']['x']-=96;$g['align_def']['y']-=25;$g['w']=max(1,min($g['w'],950-$g['align_def']['x']));unset($g);}unset($node);
         if($valid)CbmlStore::write($artDir.'/'.$id.'.json.preview19',array('id'=>$id,'card'=>$card,'at'=>time()));
         $key=substr(sha1(json_encode(array($id,$nodes,cbml_get($metadata,'imgBackdrops',array())))),0,16);

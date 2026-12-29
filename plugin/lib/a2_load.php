@@ -2,7 +2,7 @@
 require_once dirname(__FILE__).'/native_metadata.php';
 /* Fast first paint; network jobs run in separate PHP processes, never in key callbacks. */
 class CbmlA2Load {
- const VERSION=103;
+ const VERSION=109;
  static function configuration($dir){return sha1(DuplexTmdb::key($dir).':'.(DuplexSources::kinopoisk($dir)?CbmlA2Extra::storedKey($dir):'off'));}
  static function status($a){return CbmlStore::read($a->path.'.load19');}
  static function pending($a){if(CbmlA2Reviews::pending($a))return true;$tm=CbmlStore::read($a->path.'.tmdb100');if(cbml_get($tm,'stage')==='loading'&&time()-cbml_get($tm,'at',0)<90)return true;$s=self::status($a);return is_array($s)&&in_array(cbml_get($s,'stage'),array('queued','native','primary','extras'),true)&&time()-cbml_get($s,'started',0)<100;}
@@ -27,7 +27,7 @@ class CbmlA2Load {
   }
   $native=array();$nativePath=$base.'/flashdata/custom_mdb/user_movie/'.$a->mid.'.json';
   if(!is_file($nativePath)){$minimal=$d;if($series&&!isset($minimal['seasons']))$minimal['seasons']=array();$native=self::prefix(CbmlNative::open($base,$scope,$minimal,$meta));}
-  CbmlA2Prefetch::start($a);CbmlA2Banner::schedule($data,$scope,$d,$meta);$s=self::status($a);
+  CbmlA2Prefetch::start($a);$s=self::status($a);
   if(cbml_get($s,'version')===self::VERSION&&cbml_get($s,'configuration')===self::configuration($a->data)&&cbml_get($s,'until',0)>time()&&in_array(cbml_get($s,'stage'),array('done','error'),true))return self::chain(array_merge($native,array(cbml_open($url,$d['name']))));
   $active=CbmlStore::read($a->data.'/.active19');$same=cbml_get($active,'id')===$id&&self::pending($a)&&cbml_get($active,'job')===cbml_get($s,'job');
   if(!$same){
@@ -54,9 +54,22 @@ class CbmlA2Load {
   return cbml_get($s,'actions',array());
  }
  static function refresh($a){
-  if($a->pid||$a->seenRevision===cbml_get($a->card,'_revision',''))return null;
+  if($a->pid)return null;$scene=$a->preparedScene();
+  $promote=$a->pos[0]===0&&$a->priorScene108!==null&&!DuplexArtworkScene::isRemote($a->priorScene108)&&DuplexArtworkScene::isRemote($scene);
+  if(!$promote&&$a->seenRevision===cbml_get($a->card,'_revision',''))return null;
   $a->seenRevision=cbml_get($a->card,'_revision','');
-  $changes=array(array('id'=>'header','children'=>$a->headerNodes(),'transition'=>'none'),array('id'=>'browse_content','children'=>$a->browseNodes(),'transition'=>'none'),array('id'=>'browse_hint','children'=>$a->hintNodes(),'transition'=>'none'));
+  $changes=array(array('id'=>'browse_content','children'=>$a->browseNodes(),'transition'=>'none'),array('id'=>'browse_hint','children'=>$a->hintNodes(),'transition'=>'none'));
+  $header=$a->headerNodes();$headerHash=sha1(json_encode($header));if($headerHash!==$a->seenHeaderHash){$changes[]=array('id'=>'header','children'=>$header,'transition'=>'none');$a->seenHeaderHash=$headerHash;}
+  /* A film opened from a credit may have no initial backdrop. Fill that empty
+     plane once; subsequent enrichment must never repaint an existing fanart. */
+  if(!$a->hadBackdrop&&(!empty($a->card['bg'])||DuplexArtworkScene::isRemote($scene))){$a->hadBackdrop=true;$changes[]=array('id'=>'backdrop','children'=>$a->backdropNodes(),'transition'=>'none');}
+  elseif($promote){
+   /* Upgrade a fallback once. Change the image URL in place, keeping the old
+    * texture while the native image loader obtains the server composition. */
+   $changes[]=array('id'=>'backdrop_main','props'=>array('url'=>$scene),'transition'=>'none');
+   $changes[]=array('id'=>'backdrop_mask','props'=>array('alpha'=>0),'transition'=>'none');
+  }
+  $a->priorScene108=$scene;
   if(!empty($a->card['is_series'])){$old=$a->viewOffset;$a->viewOffset=$a->browseOffset($a->pos[0]);$delta=$a->viewOffset-$old;if($delta)$changes[]=array('id'=>'browse','view_position'=>array('x'=>0,'y'=>$delta),'transition'=>'none');}
   return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>$changes,'sel_state'=>$a->serialState()));
  }
@@ -80,13 +93,12 @@ class CbmlA2Load {
   if(!self::active($a->data,$a->cid,$job))return $a;
   if(CbmlMetadata::isSeries($d))$a->prepareSeries($d,$meta,$catalog,$metadata,$base,false,false);
   else $a->prepare($d,$meta,$catalog,cbml_open($a->url,$d['name']),false,false,false);
-  CbmlA2Editor::native($a);unset($a->card['_revision'],$a->card['_provisional']);$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($a->path,$a->card);return $a;
+  $latest=CbmlStore::read($a->path);$a->card=DuplexArtwork::select($a->data,$a->card,$meta,$latest);CbmlA2Editor::native($a);unset($a->card['_revision'],$a->card['_provisional']);$a->card['_revision']=sha1(json_encode($a->card));CbmlStore::write($a->path,$a->card);DuplexArtworkScene::prepare($a->data,$a->card);return $a;
  }
  static function run($base,$data,$api,$id,$mode,$job){
   if($mode==='editor'){CbmlA2EditorSources::run($data,$api->scope(),$id,$job);return;}
   if($mode==='reviews'){CbmlA2Reviews::run($data,$api->scope(),$id,$job);return;}
-  if($mode==='artwork'){CbmlA2Banner::artworkRun($data,$api->scope());return;}
-  if($mode==='banner'){CbmlA2Banner::run($base,$data,$api);return;}
+  if($mode==='artwork'||$mode==='banner')return; // Old detached jobs are obsolete.
   if($mode==='images'){CbmlA2Prefetch::run($data,$api->scope(),$id,$job);return;}
   if($mode==='neighbors'){CbmlA2Banner::neighborsRun($base,$data,$api->scope());return;}
   if($mode==='tmdb'){
@@ -113,10 +125,9 @@ class CbmlA2Load {
     }
     CbmlStore::write($path.'.kp19',array('job'=>$job,'done'=>true,'at'=>microtime(true),'failed'=>isset($kpFailed)?$kpFailed:1));
    }else{
-    $catalog=CbmlCatalog::snapshot($data,$api->scope());$seed=cbml_get(cbml_get($catalog,'items',array()),$id,array());$a=CbmlMetadata::isSeries($seed)?new CbmlA2Series($data,$api->scope(),'a2v19:'.$id):new CbmlA2($data,$api->scope(),'a2v19:'.$id);
+    $catalog=CbmlCatalog::snapshot($data,$api->scope());$seed=cbml_get(cbml_get($catalog,'items',array()),$id,array());$entry=DuplexNative::entry($id);$headerSeed=cbml_get($entry,'seed',$seed);$headerSeed['id']=$id;if(!empty($headerSeed['name']))DuplexArtwork::warm($base,$data,$api->scope(),$headerSeed,cbml_get($entry,'meta',array()));$a=CbmlMetadata::isSeries($seed)?new CbmlA2Series($data,$api->scope(),'a2v19:'.$id):new CbmlA2($data,$api->scope(),'a2v19:'.$id);
     $netFailures=0;self::stage($a,$job,'native');$d=$api->movie($id);if(cbml_get($seed,'tab')==='series'){$d['tab']='series';if(!isset($d['seasons']))$d['seasons']=array();}$metadata=new DuplexMetadata($base,$data);$meta=$metadata->get($d);
     if(CbmlMetadata::isSeries($d)){$raw=$metadata->seriesDetails($d);if($raw)foreach(CbmlMetadata::sanitize($raw)as $k=>$v)if($v)$meta[$k]=$v;}
-    elseif(CbmlPreview::seriesLogo($meta)==='')CbmlA2Source::artwork($dir,$meta,(int)cbml_get($d,'year',0));
     if(!self::active($dir,$id,$job))throw new Exception('LOAD_CANCELLED');
     $nativeD=$d;if(CbmlMetadata::isSeries($d)&&!empty($meta['year']))$nativeD['year']=$meta['year'];self::saveNative($a,CbmlNative::open($base,$api->scope(),$nativeD,$meta),$job);
     $a=self::rebuild($base,$data,$api,$d,$meta,$catalog,$metadata,$job);self::stage($a,$job,'primary');

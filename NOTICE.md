@@ -1,7 +1,7 @@
 # Компоненты и обозначения
 
 * Интерфейс перенесён из принятой пользователем сборки Медиатеки A2 test22,
-  проекта Alexander Pogromsky / Juniperuscommunus. Код поставщика cbilling,
+  проекта Juniperus_communus. Код поставщика cbilling,
   его ключи и персональные настройки в Дуплекс не включены.
 * QR Code for PHP5, Copyright (c) 2009 Kazuhiko Arase, MIT. Исходные уведомления
   сохранены в `plugin/lib/qr`; текст MIT поставляется с плагином.
@@ -23,3 +23,47 @@
 * `plugin/a2/tmdb.png`: утверждённый логотип TMDb, raster derivative of the blue_square_2 logo by Travis Bell; CC BY-SA 4.0, подробности и ссылки в `plugin/licenses/TMDB_LOGO.txt`. Лицензия MIT на код не заменяет лицензию этого изображения и права на товарный знак.
 
 Автор Меланжа — [a1d4r](https://forum.hdtv.ru/index.php?showuser=159671). Сценарий ввода ключа с телефона в Дуплексе сделан по образцу настроек Меланжа; реализация и используемая библиотека QR-кода указаны в README.
+
+
+Current development branch reuses Melange 0.86.0 client code under MIT.
+
+Upstream: https://github.com/a1d4r/dune-hd-melange
+Author: a1d4r — https://forum.hdtv.ru/index.php?showuser=159671
+Copyright (c) 2026 Aidar Garikhanov <a1d4r@yandex.ru>
+
+Complete client modules: view_catalog.php, view_catalog_info.php, cp_meta.php,
+catalog.php, kit.php, kit_comp.php, kit_layout.php, kit_tokens.php, kit_font.php,
+gcomps.php, font_w.php, net.php and http_client.php. Scalar parsers and host
+helpers are extracted from their upstream modules. The original LICENSE is
+included in plugin/lib/vendor/melange/LICENSE. UPSTREAM.json records source
+hashes and the limited host/resource/rating/technical adaptations.
+
+The native ribbon calls the original selection handler. Neighbor metadata uses
+the original bounded batch loader. Duplex host bindings retain its own playback,
+favorites, TV isolation and lower ribbons; Melange private user stores are not
+imported. Retired partial header/resident implementations have been removed.
+
+The external AIOMetadata /poster-cache/card/v1/ composition service is required
+for composed artwork. Server code is not bundled. Its inspected source is
+https://github.com/a1d4r/aiometadata/blob/melange/addon/lib/posterCache/card.ts
+(revision 3a012fd4ca9f0688b744b7369b750f0e8dcebc59).
+No GPL server source is copied into this package. The Duplex image helper remains
+for portraits and lower ribbons, not the main Melange composition. Content,
+service and trademark terms apply separately from MIT on the plugin.
+
+The original `mel_srch_rows_clear` function from Melange view_search.php is also
+copied verbatim (apart from line endings) into host_bindings.php. Its source hash
+is recorded in UPSTREAM.json. The native Duplex adapter uses the source clear-and-
+requery path before first publication; updates to an already displayed complete
+panel are marked stale once for a later focus using the native invalidate_cache
+flag. The own-card page/facts scopes follow mel_oc_kit_page in view_card_kit.php.
+No server source is included.
+
+
+Additional Melange cache transfer (work in progress): the unchanged cp_meta.php
+now supplies the complete mel_cpm_fill request/retry/cache path. cache_support.php
+contains verbatim functions from settings_files.php, card_meta.php, continue.php
+and main.php by a1d4r. UPSTREAM.json records each source and function digest.
+Duplex-specific parts are typed native-ID adapters, a detached-process lock and
+pause persistence, and native row/card entry points. Foreign Melange history and
+library stores remain unconnected; Duplex retains its own playback and favorites.
