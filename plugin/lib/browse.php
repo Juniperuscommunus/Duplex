@@ -1,12 +1,60 @@
 <?php
 class DuplexBrowse {
-    const INFO_CACHE_VERSION='mel25';
+    const INFO_CACHE_VERSION='mel27';
     // Signatures actually returned to a native rows-info request, not merely
     // prepared by a timer. Artwork itself stays in the imported Melange cache.
     static $published=array();
     static function replyKey($input){return sha1(self::folderKey($input,self::parentURL($input)).'|'.cbml_get($input,'item_id',''));}
     static function replyHash($action){$info=$action['data']['info'];unset($info['nl_bg_url']);return sha1(json_encode($info));}
     static function published($input,$action){$key=self::replyKey($input);return isset(self::$published[$key])&&self::$published[$key]['hash']===self::replyHash($action);}
+
+    /* A remote URL is not a ready texture. Publish only local, prepared art. */
+    static function readyBackground($url){
+        if(!is_string($url)||$url==='')return '';
+        if(strpos($url,'aiometadata.kompotik.com')!==false||strpos($url,'/poster-cache/card/')!==false)return '';
+        if(strpos($url,'plugin_file://')===0)return $url;
+        if(strpos($url,'file://')===0)return is_file(substr($url,7))?$url:'';
+        if(substr($url,0,1)==='/'&&is_file($url))return 'file://'.$url;
+        $native=CbmlA2Images::nativeCache($url);if($native)return 'file://'.$native;
+        $prepared=CbmlA2Images::dir().'/source-'.sha1($url).'.bin';clearstatcache(true,$prepared);
+        if(is_file($prepared)&&filesize($prepared)>128)return 'file://'.$prepared;
+        $source=CbmlA2Images::source($url);
+        if($source!==''&&!preg_match('~^[A-Za-z][A-Za-z0-9+.-]*://~',$source)&&is_file($source))return 'file://'.$source;
+        return '';
+    }
+    static function fallbackBackground($prior,$input,$neutral){
+        $previousInput=cbml_get($prior,'input',array());
+        if(!is_array($input)||!is_array($previousInput)||empty($prior['bg_owned'])||self::replyKey($previousInput)!==self::replyKey($input))return $neutral;
+        $previous=self::readyBackground(cbml_get($prior,'bg',''));
+        return $previous!==''?$previous:$neutral;
+    }
+    static function visibleBackground($target,$prior,&$phase=null,$input=null){
+        $neutral=MEL_CATV_IMG.'card0.jpg';
+        if(!is_string($target)||$target===''||$target===$neutral){$phase='missing';return self::fallbackBackground($prior,$input,$neutral);}
+        $ready=self::readyBackground($target);if($ready!==''){$phase='ready';return $ready;}
+        $source=CbmlA2Images::source($target,false);
+        if(!preg_match('~^https?://~i',$target)&&!preg_match('~^https?://~i',$source)){$phase='missing';return self::fallbackBackground($prior,$input,$neutral);}
+        $failed=CbmlA2Images::dir().'/source-'.sha1($target).'.bin.failed';clearstatcache(true,$failed);
+        if(is_file($failed)&&time()-@filemtime($failed)<30){$phase='failed';return self::fallbackBackground($prior,$input,$neutral);}
+        $phase='pending';
+        $previous=self::readyBackground(cbml_get($prior,'bg',''));
+        return $previous!==''?$previous:$neutral;
+    }
+    static function backgroundOrigin($url){
+        if(!is_string($url)||$url==='')return 'other';
+        if(strpos($url,'cached_image://')===0)return 'native';
+        if(strpos($url,'file://')===0||substr($url,0,1)==='/')return 'file';
+        if(preg_match('~^https?://~i',$url))return 'remote';
+        if(strpos($url,'plugin_file://')===0)return 'placeholder';
+        return 'other';
+    }
+    static function backgroundScope($input){
+        $raw=(string)cbml_get($input,'folder_key','').' '.(string)cbml_get($input,'parent_media_url','');
+        if(strpos($raw,'my_collection')!==false)return 'collection';
+        $decoded=json_decode(self::parentURL($input),true);
+        if(is_array($decoded)&&cbml_get($decoded,'filter')==='folder')return 'linked';
+        return 'catalog';
+    }
 
     static function refresh($input,$action,$behaviour){
         if(self::published($input,$action))return $behaviour;
@@ -53,7 +101,10 @@ class DuplexBrowse {
             $mode=mel_catv_tile_id($id);$value['id']='icon:'.self::INFO_CACHE_VERSION.'-'.$mode[0].'-'.$row.substr($id,strlen('icon:'.$match[1]));
         }
         if($movie)foreach(array('icon_url','icon_path')as$k)if(!empty($value[$k])){
-            $source=$value[$k];if(preg_match('~^http://127\.0\.0\.1(?::[0-9]+)?/cgi-bin/plugins/duplex/image\?i=[a-f0-9]{40}$~D',$source))continue;
+            $source=$value[$k];if(preg_match('~^http://127[.]0[.]0[.]1(?::[0-9]+)?/cgi-bin/plugins/duplex/image[?]i=[a-f0-9]{40}$~D',$source)){
+                if(!CbmlA2Images::enabled()){$original=CbmlA2Images::original($source);if($original!=='')$value[$k]=$original;}
+                continue;
+            }
             if(strpos($source,'plugin_file://icons/')===0)$source=str_replace('plugin_file://icons/','plugin_file://%shell_ext%/icons/',$source);
             $masked=CbmlA2Images::url($source,240,360,16,'cover');if($masked)$value[$k]=$masked;
         }
@@ -100,10 +151,25 @@ class DuplexBrowse {
         $prior=CbmlStore::read($data.'/browse.json');$now=microtime(true);$since=$now;
         $action=DuplexMelange::info($input,$a->card,true);$info=&$action['data']['info'];$nodes=$info['info_defs'];
         $prepared=$info['bg_url'];$bg=cbml_get($a->card,'bg',array());
+        $phase='';$info['bg_url']=self::visibleBackground($prepared,$prior,$phase,$input);
+        $previous=self::readyBackground(cbml_get($prior,'bg',''));
+        $info['nl_bg_url']=$previous!==''&&$previous!==$info['bg_url']?$previous:$info['bg_url'];
         if($plugin&&self::parentURL($input)){
             $parent=self::parentURL($input);$actions=self::actions($plugin,$parent);
             $token=substr(sha1($id.$parent),0,20);$state=CbmlStore::read($data.'/browse.json');
-            if($poll){$state=array('token'=>$token,'cid'=>$d['id'],'input'=>$input,'header'=>sha1('duplex-prepaint2:'.json_encode($nodes)),'bg'=>$info['bg_url'],'source_bg'=>$bg?$bg[$a->pref[0]%count($bg)]:'','prepared'=>(bool)$prepared,'until'=>microtime(true)+30,'started'=>microtime(true),'lookup_started'=>$since,'fast'=>empty($a->card['logo']));self::saveState($data,$state);}
+            if($poll){
+                $state=array('token'=>$token,'cid'=>$d['id'],'input'=>$input,'header'=>sha1('duplex-prepaint2:'.json_encode($nodes)),'bg'=>$info['bg_url'],'source_bg'=>$bg?$bg[$a->pref[0]%count($bg)]:'','prepared'=>(bool)$prepared,'until'=>microtime(true)+30,'started'=>microtime(true),'lookup_started'=>$since,'fast'=>empty($a->card['bg']));
+                if($publish){
+                    $oldInput=cbml_get($prior,'input',array());$same=is_array($oldInput)&&self::replyKey($oldInput)===self::replyKey($input);
+                    $state['bg_owned']=$phase==='ready'||($same&&!empty($prior['bg_owned'])&&$info['bg_url']===cbml_get($prior,'bg',''));
+                    $trace=$same?cbml_get($prior,'diag_trace',''):'';if(!preg_match('/^[a-f0-9]{12}$/D',$trace))$trace=substr(sha1(uniqid('',true).mt_rand()),0,12);
+                    $changed=$info['bg_url']!==cbml_get($prior,'bg','');
+                    $repeat=$same&&!$changed&&$phase===cbml_get($prior,'diag_phase')?(int)cbml_get($prior,'diag_repeat',0)+1:0;
+                    $state['diag_track']=true;$state['diag_trace']=$trace;$state['diag_phase']=$phase;$state['diag_repeat']=$repeat;
+                    if($repeat<2)DuplexLog::event('BG_ROW_REPLY',array('trace'=>$trace,'phase'=>$phase,'status'=>$changed?'changed':(in_array($phase,array('pending','failed','missing'),true)?'held':'same'),'origin'=>self::backgroundOrigin($prepared),'sent'=>self::backgroundOrigin($info['bg_url']),'scope'=>self::backgroundScope($input),'title'=>cbml_get($d,'name','')));
+                    self::saveState($data,$state);
+                }
+            }
             $running=cbml_get($state,'until',0)>microtime(true);
             if($running)$actions['timer']=cbml_input('browse_tick',array('token'=>$token));
             $behaviour=a2_action('change_behaviour',array('timer'=>$running?array('delay_ms'=>!empty($state['fast'])?150:1000):null));
@@ -149,7 +215,9 @@ class DuplexBrowse {
             $action=self::cachedInfo($input,$plugin,false);
             // r25 ignores info embedded in a timer reply. Reuse Melange's
             // cache-clear/requery chain only if the cached panel is outdated.
-            return $action&&isset($action['data']['info'])?self::refresh($input,$action,$behaviour):($action?$action:$behaviour);
+            $result=$action&&isset($action['data']['info'])?self::refresh($input,$action,$behaviour):($action?$action:$behaviour);
+            if(!empty($result['data']['post_action']['data']['clear_cache']))DuplexLog::event('BG_REFRESH_REQUEST',array('phase'=>'selection','status'=>'requested','scope'=>self::backgroundScope($input)));
+            return $result;
         }
         /* Resolve the current native selection through the copied Melange handler. */
         if(!$s||($token&&cbml_get($s,'token')!==$token)||self::parentURL($s['input'])!==$parent)return $behaviour;
@@ -165,9 +233,13 @@ class DuplexBrowse {
         $scopeChanged=cbml_get($s['input'],'folder_key','')!==cbml_get($input,'folder_key','');
         $preview=DuplexMelange::info($input,$a->card,true);
         $hash=sha1('duplex-prepaint2:'.json_encode($preview['data']['info']['info_defs']));
-        $shownBg=cbml_get($preview['data']['info'],'bg_url','');
-        if($scopeChanged||$shownBg!==cbml_get($s,'bg')||$hash!==cbml_get($s,'header'))
-            return self::refresh($input,$preview,$behaviour);
+        $phase='';$shownBg=self::visibleBackground(cbml_get($preview['data']['info'],'bg_url',''),$s,$phase,$input);
+        $preview['data']['info']['bg_url']=$shownBg;
+        if($scopeChanged||$shownBg!==cbml_get($s,'bg')||$hash!==cbml_get($s,'header')){
+            $result=self::refresh($input,$preview,$behaviour);
+            if(!empty($s['diag_track'])&&!empty($result['data']['post_action']['data']['clear_cache']))DuplexLog::event('BG_REFRESH_REQUEST',array('trace'=>cbml_get($s,'diag_trace','unknown'),'phase'=>$phase,'status'=>'requested','scope'=>self::backgroundScope($input)));
+            return $result;
+        }
         return $behaviour;
     }
     static function rememberRows($value,$parent){

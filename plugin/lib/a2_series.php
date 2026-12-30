@@ -218,7 +218,7 @@ class CbmlA2Series extends CbmlA2 {
  function moveTo($row,$x){
   if($this->person)return parent::moveTo($row,$x);$old=$this->pos;
   if($row===0||$old[0]===0||($row===1&&$old[0]===1)){$this->viewOffset=$this->browseOffset($row);return $this->stateAction(parent::moveTo($row,$x));}
-  $this->pos=array($row,$x);if($row===2&&$this->seasonIndex!==$x){$this->seasonIndex=$x;CbmlStore::write($this->path.'.season',$x);}
+  $this->pos=array($row,$x);if($row===2&&$this->seasonIndex!==$x){$this->seasonIndex=$x;CbmlStore::write($this->path.'.season',$x);CbmlA2Prefetch::start($this);}
   if($row===$old[0]&&($row===5||$row===6)){
    $prefix=$row===5?'reviews':'facts';$changes=array();foreach(array_unique(array($old[1],$x)) as $i){$active=$i===$x;
     $changes[]=array('id'=>$prefix.'_on_'.$i,'props'=>array('alpha'=>$active?255:0),'transition'=>'default');

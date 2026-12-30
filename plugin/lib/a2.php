@@ -3,6 +3,7 @@ require_once dirname(__FILE__).'/a2_source.php';
 require_once dirname(__FILE__).'/artwork.php';
 require_once dirname(__FILE__).'/playback.php';
 require_once dirname(__FILE__).'/filmography.php';
+require_once dirname(__FILE__).'/franchise.php';
 require_once dirname(__FILE__).'/a2_extra.php';
 require_once dirname(__FILE__).'/a2_skin.php';
 require_once dirname(__FILE__).'/a2_window.php';
@@ -117,13 +118,14 @@ class CbmlA2 {
   $this->seenRevision=is_array($s)?(string)cbml_get($s,4,cbml_get($this->card,'_revision','')):cbml_get($this->card,'_revision','');
   $this->seenHeaderHash=is_array($s)?(string)cbml_get($s,8,''):'';
   $this->pos=array(0,0);if(is_array($s)&&isset($s[7])){$this->preparedScene107=(string)$s[7];$this->priorScene108=(string)$s[7];}
+  $this->franchiseViewShift=is_array($s)&&isset($s[9])?(int)$s[9]:$this->franchiseShift();
   if(is_array($s)&&isset($s[0],$s[1])&&is_int($s[0])&&is_int($s[1])&&$this->card){
-   $n=$this->person?array($this->bioOverflow()?2:1,0,count($this->person['films'])):array(8,count($this->card['cast']),count($this->card['similar']),count($this->reviews()),min(7,count($this->facts())));
+   $n=$this->person?array($this->bioOverflow()?2:1,0,count($this->person['films'])):array(8,count($this->card['cast']),count($this->card['similar']),count($this->reviews()),min(7,count($this->facts())),count($this->franchise()));
    if(isset($n[$s[0]])&&$s[1]>=0&&$s[1]<$n[$s[0]])$this->pos=array($s[0],$s[1]);
    if($this->pos[0]===3&&isset($s[5])&&$s[5]!==CbmlA2Reviews::offset($this))$this->pos[1]=CbmlA2Reviews::offset($this)?1:0;
   }
  }
- public $seenRevision='',$seenHeaderHash='',$hadBackdrop=false;
+ public $seenRevision='',$seenHeaderHash='',$hadBackdrop=false,$franchiseViewShift=0;
  public $mid,$path,$cid,$editorHost=false,$job=0,$reviewRows=null,$factRows=null;
  static function restore($data,$scope,$url,$input=array()){
   $a=new self($data,$scope,$url,$input);
@@ -225,10 +227,10 @@ class CbmlA2 {
    'tech'=>self::formats($d,$file),'dv_profile'=>(int)cbml_get($file,'dv_profile',0),'language'=>cbml_get($file,'language',cbml_get($d,'language','')),
    'poster'=>CbmlA2Images::url(cbml_get($d,'poster',''),240,360,16,'cover')?:CbmlMetadata::url(cbml_get($d,'poster','')),'sources'=>cbml_get($meta,'sources',array()),
    '_native_id'=>$this->mid,'_logo_source'=>cbml_get($meta,'_duplex_logo_source',$nativeLogo?'dune':'legacy'),'similar'=>$similar,'bg'=>array_values(array_unique($bg)),'logo'=>$logo,'spec'=>implode('     ',array_unique($spec)));
-  $this->card=DuplexArtwork::select($this->data,DuplexTmdb::enrichCard($this->data,CbmlA2Extra::enrichCard($this->data,$this->card,false)),$nativeArtwork,$previous);$this->reviewRows=$this->factRows=null;
+  $this->card=DuplexArtwork::select($this->data,DuplexTmdb::enrichCard($this->data,CbmlA2Extra::enrichCard($this->data,$this->card,false)),$nativeArtwork,$previous);$this->card['franchise']=DuplexFranchise::items($this->data,$this->card,false);$this->reviewRows=$this->factRows=null;
   if($previous&&CbmlMatch::normalize(CbmlMetadata::seriesTitle($previous['name']))===CbmlMatch::normalize(CbmlMetadata::seriesTitle($this->card['name']))&&(!cbml_get($previous,'year')||!$year||abs($previous['year']-$year)<=1)){
-   foreach(array('bg','logo','poster','desc','cast','directors','writers','director','names','similar')as $field)if(empty($this->card[$field])&&!empty($previous[$field]))$this->card[$field]=$previous[$field];
-   if(!empty($previous['bg']))$this->card['bg']=array_values(array_unique(array_merge($this->card['bg'],$previous['bg'])));
+   foreach(array('logo','poster','desc','cast','directors','writers','director','names','similar')as $field)if(empty($this->card[$field])&&!empty($previous[$field]))$this->card[$field]=$previous[$field];
+
    $this->card['sources']=array_merge(cbml_get($previous,'sources',array()),$this->card['sources']);
    if(!preg_match('/КП\s+/u',$this->card['ratings'])&&preg_match('/КП  [0-9,]+/u',cbml_get($previous,'ratings',''),$kp))$this->card['ratings']=$kp[0].'     •     '.$this->card['ratings'];
   }
@@ -319,10 +321,14 @@ class CbmlA2 {
  function reviews($online=false){if($online)CbmlA2Extra::reviews($this->data,$this->card,true);if($online||$this->reviewRows===null)$this->reviewRows=CbmlA2Reviews::batch($this);return $this->reviewRows;}
  function reviewSource(){foreach($this->reviews()as$r)if(empty($r['_prev'])&&empty($r['_next']))return cbml_get($r,'source','Кинопоиск');return '';}
  function facts($online=false){if($online||$this->factRows===null)$this->factRows=CbmlA2Extra::facts($this->data,$this->card,$online);return $this->factRows;}
- function factsTop(){return $this->reviews()?1650:960;}
+ function franchise(){return empty($this->card['is_series'])&&DuplexFranchise::enabled($this->data)?cbml_get($this->card,'franchise',array()):array();}
+ function franchiseShift(){return $this->franchise()?550:0;}
+ /* Reserve the extra row before async franchise metadata arrives. */
+ function contentHeight(){return 3070;}
+ function factsTop(){return ($this->reviews()?1650:960)+$this->franchiseShift();}
  function browseHint(){
-  $row=$this->pos[0];if($row<1||$row>=4)return '';
-  if($row===1&&$this->card['similar'])return '';
+  $row=$this->pos[0];if($row===5){if(!empty($this->card['similar']))return '';if($this->reviews())return 'Отзывы · '.$this->reviewSource().' · ВНИЗ';return $this->facts()?'Интересная информация · ВНИЗ':'';}if($row<1||$row>=4)return '';
+  if($row===1&&($this->franchise()||$this->card['similar']))return '';
   if($row<3&&$this->reviews())return 'Отзывы · '.$this->reviewSource().' · ВНИЗ';
   if($this->facts())return 'Интересная информация · ВНИЗ';
   return '';
@@ -376,7 +382,7 @@ class CbmlA2 {
  }
  function nativePlay(){CbmlA2Prefetch::cancel($this);return DuplexNative::play($this);}
 
- function browseOffset($row){return $row===2?373:($row===3?945:($row===4?$this->factsTop()-15:0));}
+ function browseOffset($row){$shift=$this->franchiseShift();return $row===5?373:($row===2?373+$shift:($row===3?945+$shift:($row===4?$this->factsTop()-15:0)));}
  function posterLabel($title){
   return a2_node('ttf_label',0,0,1728,65,array('text'=>$title,'font_size'=>29,'text_color'=>'#FFFFFFE0','halign'=>1,'max_num_lines'=>1,'fit'=>'insert_ellipsis'));
  }
@@ -422,12 +428,18 @@ class CbmlA2 {
    foreach(array_unique(array($old[1],$x)) as $i)$changes[]=array('id'=>'actor'.$i,'props'=>array('color'=>$i===$x?self::ACCENT:'#FFFFFFE0'),'transition'=>'default');
    return $this->horizontalMove('cast',$old[1],$x,count($this->card['cast']),249,7,280,$changes);
   }
+  if(!$this->person&&$row===5&&$old[0]===5){
+   $films=$this->franchise();$rim=$this->frame(96+219*$x,14);
+   return $this->horizontalMove('franchise',$old[1],$x,count($films),219,8,324,array(
+    array('id'=>'franchise_rim','geom_def'=>$rim['geom_def'],'transition'=>'default'),
+    array('id'=>'franchise_caption','children'=>array($this->posterLabel($films[$x][0])),'transition'=>'none')));
+  }
   if(!$this->person&&$row===2&&$old[0]===2){
    $rim=$this->frame(96+219*$x,14);return $this->horizontalMove('posters',$old[1],$x,count($this->card['similar']),219,8,324,array(array('id'=>'rim','geom_def'=>$rim['geom_def'],'transition'=>'default'),array('id'=>'caption','children'=>array($this->posterLabel($this->card['similar'][$x][0])),'transition'=>'none')));
   }
   if(!$this->person&&$row>0&&$old[0]>0){
    $kids=$this->browseNodes();
-   return a2_scroll('browse','browse_content',0,$this->browseOffset($row)-$this->browseOffset($old[0]),1920,2520,$this->serialState(),array(
+   return a2_scroll('browse','browse_content',0,$this->browseOffset($row)-$this->browseOffset($old[0]),1920,$this->contentHeight(),$this->serialState(),array(
     array('id'=>'browse_content','children'=>$kids,'transition'=>'none'),
     array('id'=>'browse_hint','children'=>$this->hintNodes(),'transition'=>'none')));
   }
@@ -436,12 +448,12 @@ class CbmlA2 {
   }
   return $this->update($old[0]!==$row);
  }
-  function posters($films,$focus,$x,$y){
-   $saved=$this->nodes;$this->nodes=array();
-   foreach($films as $i=>$m)$this->nodes[]=CbmlA2Skin::roundedImage($m[1],96+219*$i,14,195,292,16,'poster'.$i,255,true);
-   if($focus&&isset($films[$x]))$this->nodes[]=$this->frame(96+219*$x,14);
-   $kids=$this->nodes;$this->nodes=$saved;$this->nodes[]=$this->horizontalPane('posters',$kids,$y-14,324,count($films),219,8,$focus?$x:0);
-   if($focus&&isset($films[$x]))$this->nodes[]=a2_node('panel',96,$y+309,1728,65,array('children'=>array($this->posterLabel($films[$x][0])),'alpha'=>255),'caption');
+  function posters($films,$focus,$x,$y,$prefix='posters'){
+   $saved=$this->nodes;$this->nodes=array();$stem=$prefix==='posters'?'poster':$prefix.'_poster';
+   foreach($films as$i=>$m)$this->nodes[]=CbmlA2Skin::roundedImage($m[1],96+219*$i,14,195,292,16,$stem.$i,255,true);
+   if($focus&&isset($films[$x])){$rim=$this->frame(96+219*$x,14);if($prefix!=='posters')$rim['id']=$prefix.'_rim';$this->nodes[]=$rim;}
+   $kids=$this->nodes;$this->nodes=$saved;$this->nodes[]=$this->horizontalPane($prefix,$kids,$y-14,324,count($films),219,8,$focus?$x:0);
+   if($focus&&isset($films[$x]))$this->nodes[]=a2_node('panel',96,$y+309,1728,65,array('children'=>array($this->posterLabel($films[$x][0])),'alpha'=>255),$prefix==='posters'?'caption':$prefix.'_caption');
   }
  static function countryName($name){
   $countries=array('US'=>'США','RU'=>'Россия','GB'=>'Великобритания','CN'=>'Китай','JP'=>'Япония','KR'=>'Южная Корея','FR'=>'Франция','DE'=>'Германия','CA'=>'Канада','IT'=>'Италия','ES'=>'Испания','AU'=>'Австралия','IN'=>'Индия','South Korea'=>'Южная Корея','Russia'=>'Россия','USA'=>'США','United States'=>'США','United States of America'=>'США','UK'=>'Великобритания','France'=>'Франция','Germany'=>'Германия','Canada'=>'Канада','China'=>'Китай','Japan'=>'Япония','United Kingdom'=>'Великобритания','Italy'=>'Италия','Spain'=>'Испания','Australia'=>'Австралия','India'=>'Индия');
@@ -450,10 +462,38 @@ class CbmlA2 {
  static function displayLine($line){$parts=explode('    •    ',$line);$out=array();foreach($parts as $part)if(!preg_match('/\b[a-f0-9]{24}\b/i',$part))$out[]=$part;return implode('    •    ',$out);}
   function kpLogo($x,$y,$size){$this->img($size<=64?'kp-orange-84':'kp-orange-512',$x,$y,$size,$size);}
   function headerNodes($prepared=null){ $c=$this->card;$c['_art_index']=$this->pref[0];$page=DuplexMelange::header($c);return $page['defs']; }
+ /* Fit known local artwork to cover the screen without changing its aspect ratio.
+    Unknown remote dimensions are left to the firmware, without synchronous I/O. */
+ static function coverRect($w,$h){
+  $w=(int)$w;$h=(int)$h;if($w<1||$h<1)return array(0,0,1920,1080);
+  $scale=max(1920/$w,1080/$h);$dw=(int)ceil($w*$scale);$dh=(int)ceil($h*$scale);
+  return array((int)floor((1920-$dw)/2),(int)floor((1080-$dh)/2),$dw,$dh);
+ }
+ static function backdropRect($url){
+  $file='';$source=CbmlA2Images::source($url);
+  if(is_string($source)&&substr($source,0,1)==='/'&&is_file($source))$file=$source;
+  elseif(strpos($url,'file://')===0){
+   $local=substr($url,7);$prefix=CbmlA2Images::dir().'/source-';
+   if(strpos($local,$prefix)===0&&preg_match('~source-[a-f0-9]{40}[.]bin$~D',$local)&&is_file($local))$file=$local;
+  }
+  $size=$file!==''?@getimagesize($file):false;
+  return $size?self::coverRect($size[0],$size[1]):array(0,0,1920,1080);
+ }
+ function backdropImage($url,$fallback=null){
+  $g=self::backdropRect($url);
+  return a2_node('image',$g[0],$g[1],$g[2],$g[3],array('url'=>$url,'not_loaded_url'=>$fallback,'load_failed_url'=>$fallback,'alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true),'backdrop_main');
+ }
  function backdropNodes(){
   $c=$this->card;$c['_art_index']=$this->pref[0];$this->nodes=array();$row=$this->pos[0];
-  if(!$row){$cardBack=DuplexMelange::card($c);$prepared=$cardBack['bg'];if($prepared||$c['bg'])$this->nodes[]=a2_node('image',0,0,1920,1080,array('url'=>$prepared?$prepared:$c['bg'][$this->pref[0]%count($c['bg'])],'not_loaded_url'=>$cardBack['nl'],'load_failed_url'=>$cardBack['nl'],'alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true),'backdrop_main');if($cardBack['mask']){$this->img($cardBack['mask'],0,0,1920,1080);$this->nodes[count($this->nodes)-1]['id']='backdrop_mask';}else $this->nodes[]=a2_node('panel',0,0,1920,1080,array('children'=>array(),'alpha'=>0),'backdrop_mask');}
-  elseif($c['bg']||DuplexArtworkScene::remote($c,$this->pref[0])){$bg=DuplexArtworkScene::plain($c,$this->pref[0]);$this->img($bg,0,0,1920,1080);$this->img('cast-shade',0,0,1920,1080);$this->img('window-dim',0,0,1920,1080);}
+  if(!$row){
+   $cardBack=DuplexMelange::card($c);$prepared=$cardBack['bg'];
+   if($prepared||$c['bg'])$this->nodes[]=$this->backdropImage($prepared?$prepared:$c['bg'][$this->pref[0]%count($c['bg'])],$cardBack['nl']);
+   if($cardBack['mask']){$this->img($cardBack['mask'],0,0,1920,1080);$this->nodes[count($this->nodes)-1]['id']='backdrop_mask';}
+   else $this->nodes[]=a2_node('panel',0,0,1920,1080,array('children'=>array(),'alpha'=>0),'backdrop_mask');
+  }elseif($c['bg']||DuplexArtworkScene::remote($c,$this->pref[0])){
+   $bg=DuplexArtworkScene::plain($c,$this->pref[0]);$this->nodes[]=$this->backdropImage($bg);
+   $this->img('cast-shade',0,0,1920,1080);$this->img('window-dim',0,0,1920,1080);
+  }
   return $this->nodes;
  }
   function atlas($name,$rect,$x,$y,$w,$h,$id=null){
@@ -488,12 +528,12 @@ class CbmlA2 {
  function draw(){
   if($this->person)return $this->personDraw();
 
-  $row=$this->pos[0];$background=$this->backdropNodes();$header=$this->headerNodes();$this->seenHeaderHash=sha1(json_encode($header));$buttons=$this->buttonNodes();$kids=$this->browseNodes();
+  $row=$this->pos[0];$this->franchiseViewShift=$this->franchiseShift();$background=$this->backdropNodes();$header=$this->headerNodes();$this->seenHeaderHash=sha1(json_encode($header));$buttons=$this->buttonNodes();$kids=$this->browseNodes();
   $this->nodes=array(a2_node('panel',0,0,1920,1080,array('alpha'=>255,'children'=>$background),'backdrop'),
    a2_node('panel',0,$row?-590:0,1920,590,array('alpha'=>255,'children'=>$header),'header'),
    a2_node('panel',0,$row?20:590,1920,136,array('alpha'=>255,'children'=>$buttons),'buttons'));
-  $content=a2_node('panel',0,0,1920,2520,array('alpha'=>255,'children'=>$kids),'browse_content');
-  $this->nodes[]=a2_node('scroll_pane',0,$row?150:692,1920,$row?858:388,array('panel'=>array('children'=>array($content)),'view_width'=>1920,'view_height'=>2520,'view_position'=>array('x'=>0,'y'=>$this->browseOffset($row))),'browse');
+  $height=$this->contentHeight();$content=a2_node('panel',0,0,1920,$height,array('alpha'=>255,'children'=>$kids),'browse_content');
+  $this->nodes[]=a2_node('scroll_pane',0,$row?150:692,1920,$row?858:388,array('panel'=>array('children'=>array($content)),'view_width'=>1920,'view_height'=>$height,'view_position'=>array('x'=>0,'y'=>$this->browseOffset($row))),'browse');
   $this->nodes[]=a2_node('panel',96,1021,1728,40,array('children'=>$this->hintNodes()),'browse_hint');
   return $this->nodes;
  }
@@ -520,18 +560,20 @@ class CbmlA2 {
  function browseNodes(){
   $this->nodes=array();list($row,$x)=$this->pos;$this->castNodes(11,$row===1,$row===1?$x:0);
   if(!$row)return $this->nodes;
-  if($this->card['similar']){$this->txt('Похожие',96,384,1000,54,36,'#FFE9ECF1');$this->posters($this->card['similar'],$row===2,$x,461);}
+  $shift=$this->franchiseShift();$parts=$this->franchise();
+  if($parts){$this->txt(DuplexFranchise::heading($parts),96,384,1000,54,36,'#FFE9ECF1');$this->posters($parts,$row===5,$x,461,'franchise');}
+  if($this->card['similar']){$this->txt('Похожие',96,384+$shift,1000,54,36,'#FFE9ECF1');$this->posters($this->card['similar'],$row===2,$x,461+$shift);}
   $reviews=$this->reviews();
   if($reviews){
-   $this->txt('Отзывы',96,960,900,54,36,'#FFE9ECF1');
-   $this->txt(cbml_get($reviews[0],'demo',false)?'ТЕСТОВЫЕ ТЕКСТЫ · предпросмотр оформления':'Отзывы · '.$this->reviewSource(),96,1015,1650,38,23,'#FFB8C0CC');
-   $this->articleStrip($reviews,3,1075,'reviews');
+   $this->txt('Отзывы',96,960+$shift,900,54,36,'#FFE9ECF1');
+   $this->txt(cbml_get($reviews[0],'demo',false)?'ТЕСТОВЫЕ ТЕКСТЫ · предпросмотр оформления':'Отзывы · '.$this->reviewSource(),96,1015+$shift,1650,38,23,'#FFB8C0CC');
+   $this->articleStrip($reviews,3,1075+$shift,'reviews');
   }
   $facts=$this->facts();
   if($facts){$y=$this->factsTop();$this->txt('Интересная информация',96,$y,1600,54,36,'#FFE9ECF1');$this->txt('А знаете ли вы, что… · Кинопоиск',96,$y+55,1650,38,23,'#FFB8C0CC');$this->articleStrip($facts,4,$y+115,'facts');}
   return $this->nodes;
  }
- function serialState(){return json_encode(array($this->pos[0],$this->pos[1],0,0,$this->seenRevision,CbmlA2Reviews::offset($this),$this->hadBackdrop,$this->preparedScene(),$this->seenHeaderHash));}
+ function serialState(){return json_encode(array($this->pos[0],$this->pos[1],0,0,$this->seenRevision,CbmlA2Reviews::offset($this),$this->hadBackdrop,$this->preparedScene(),$this->seenHeaderHash,$this->franchiseViewShift));}
  function actions(){
   $actions=array();foreach(array('left','right','down','up','enter','popup_menu','info','play') as $key)$actions['key_'.$key]=a2_key($key,$this->url);
   if($this->editorHost)$actions['key_return']=a2_action('close_and_run',array('post_action'=>a2_action('close_and_run',array('post_action'=>null))));
@@ -549,9 +591,10 @@ class CbmlA2 {
  function move($key){
   list($row,$x)=$this->pos;$online=false;
   $reviews=$this->reviews($online);$facts=$this->facts($online);
-  $n=array(8,count($this->card['cast']),count($this->card['similar']),count($reviews),min(7,count($facts)));
+  $n=array(8,count($this->card['cast']),count($this->card['similar']),count($reviews),min(7,count($facts)),count($this->franchise()));
   if($key==='down'||$key==='up'){
-   $step=$key==='down'?1:-1;for($i=$row+$step;$i>=0&&$i<5;$i+=$step)if($n[$i]){$row=$i;$x=0;break;}
+   $order=array(0,1,5,2,3,4);$at=array_search($row,$order,true);if($at===false)$at=0;
+   $step=$key==='down'?1:-1;for($i=$at+$step;$i>=0&&$i<count($order);$i+=$step)if($n[$order[$i]]){$row=$order[$i];$x=0;break;}
   }else $x=max(0,min($n[$row]-1,$x+($key==='right'?1:-1)));
   return $this->moveTo($row,$x);
  }
@@ -572,6 +615,7 @@ class CbmlA2 {
   if($key==='enter'){
    if($row===1){$p=$c['cast'][$x];return $this->openActor($p,$catalog);}
    if($row===2){$m=$c['similar'][$x];return cbml_input('selected',array('selected_item_id'=>'movie:'.$m[2]));}
+   if($row===5){$parts=$this->franchise();return isset($parts[$x])?DuplexFilmography::open($this,$parts[$x]):null;}
    if($row===3){$r=$this->reviews();return !empty($r[$x]['_prev'])?CbmlA2Reviews::previous($this):(!empty($r[$x]['_next'])?CbmlA2Reviews::next($this):CbmlA2Window::open($this,'review',$x));}
    if($row===4)return CbmlA2Window::open($this,'fact',$x);
    $specs=self::buttonSpecs();$key=$specs[$x][0];

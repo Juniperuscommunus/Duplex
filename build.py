@@ -104,7 +104,7 @@ def build():
     for k, v in [('schema', '2'), ('name', 'duplex'), ('next_check_update_timeout', '21600')]:
         ET.SubElement(feed, k).text = v
     desc = ET.SubElement(feed, 'plugin_version_descriptor')
-    for k, v in [('version_index', manifest.findtext('version_index')), ('version', version), ('beta', 'no'), ('critical', 'no'), ('url', f'https://raw.githubusercontent.com/Juniperuscommunus/Duplex/main/packages/{archive.name}'), ('md5', hashlib.md5(archive.read_bytes()).hexdigest()), ('size', str(archive.stat().st_size)), ('caption', f'Дуплекс {version}')]:
+    for k, v in [('version_index', manifest.findtext('version_index')), ('version', version), ('beta', 'no'), ('critical', 'no'), ('url', f'https://raw.githubusercontent.com/Juniperuscommunus/Duplex/main/packages/{archive.name}'), ('md5', hashlib.md5(archive.read_bytes()).hexdigest()), ('size', str(archive.stat().st_size)), ('caption', f'DuPlex {version}')]:
         ET.SubElement(desc, k).text = v
     ET.ElementTree(feed).write(out / 'update_info.xml', encoding='utf-8', xml_declaration=True)
     print(f'Built {dest.name}: {dest.stat().st_size} bytes, sha256 {digest}')

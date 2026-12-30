@@ -83,9 +83,9 @@ class DuplexNative {
     static function cachedDocument($mid){
         if(!preg_match('/^[a-f0-9]{24}$/D',(string)$mid))return array();
         $p=rtrim(getenv('FS_PREFIX'),'/').'/flashdata/dunemdb_cache/movies/'.$mid.'.json';
-        $doc=CbmlStore::read($p);$r=cbml_get($doc,'result',array());if(cbml_get($r,'id')!==$mid)return array();
+        $doc=CbmlStore::read($p);$r=cbml_get($doc,'result',array());if(cbml_get($r,'id')!==$mid)$r=array();
         $override=CbmlStore::read(rtrim(getenv('FS_PREFIX'),'/').'/flashdata/custom_mdb/override/'.$mid.'.json');$custom=cbml_get($override,'result',array());
-        if(cbml_get($custom,'id')===$mid)foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(array_key_exists($k,$custom))$r[$k]=$custom[$k];return $r;
+        if(cbml_get($custom,'id')===$mid){if(!$r)$r=array('id'=>$mid);foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(array_key_exists($k,$custom))$r[$k]=$custom[$k];}return $r;
     }
     static function recommendations($raw){
         $out=array();$seen=array();self::beginIndexBatch();
@@ -100,6 +100,33 @@ class DuplexNative {
     static function cachedRecommendations($d){
         $metadata=new DuplexMetadata(rtrim(getenv('FS_PREFIX'),'/'),self::data());
         return self::recommendations($metadata->raw($d,false));
+    }
+    /* Background addresses come only from the current Dune record/cache or a
+       user's native override; provider and old compositor caches are excluded. */
+    static function flattenBackdrops($values,&$out,$depth=0){
+        if($depth>5||count($out)>=64)return;
+        if(is_string($values)){$out[]=$values;return;}
+        if(!is_array($values))return;
+        foreach($values as$value){self::flattenBackdrops($value,$out,$depth+1);if(count($out)>=64)break;}
+    }
+    static function backdrops($mid,$hints=array(),$previous=array()){
+        if(!is_string($mid)||!preg_match('/^[A-Za-z0-9_-]{1,160}$/D',$mid))return array();
+        $candidates=array();$full=self::cachedDocument($mid);
+        $cached=CbmlStore::read(self::data().'/native-meta-'.sha1($mid).'.json');$raw=cbml_get($cached,'value',array());
+        if(cbml_get($raw,'id')===$mid||(strpos($mid,'duplex-tmdb-')===0&&preg_match('/^[a-f0-9]{24}$/D',(string)cbml_get($raw,'id','')))){
+            foreach((array)cbml_get($raw,'imgBackdrops',array())as$u)$candidates[]=$u;
+        }
+        if(!empty($full['imgBackdrops']))$candidates=array_merge((array)$full['imgBackdrops'],$candidates);
+        foreach((array)$hints as$u)$candidates[]=$u;
+        if(class_exists('DunemdbCache',false)){
+            $cache=DunemdbCache::get_instance();$m=$cache?$cache->get_short_movie($mid):null;
+            $u=(string)self::get($m,'fanart_url','');if($u!=='')$candidates[]=$u;
+        }
+        foreach((array)$previous as$u)$candidates[]=$u;
+        $flat=array();self::flattenBackdrops($candidates,$flat);$out=array();foreach($flat as$u){
+            if(!is_string($u)||strlen($u)>2048||preg_match('/[\x00-\x1f]/',$u)||strpos($u,'aiometadata.kompotik.com')!==false||strpos($u,'/poster-cache/card/')!==false)continue;
+            if(CbmlMetadata::url($u)!==''||(class_exists('CbmlA2Images',false)&&CbmlA2Images::source($u,false)!==''))$out[]=$u;
+        }return array_values(array_unique($out));
     }
     static function record($movie,$url=null,$preserveCached=false){
         $mid=(string)self::get($movie,'id');if(!$mid)throw new Exception('NATIVE_MISSING');
@@ -135,10 +162,12 @@ class DuplexNative {
         }
         foreach(array('imgLogo','imgBackdrops','imgPoster')as$k)if(!empty($full[$k]))$meta[$k]=$full[$k];
         if(empty($d['poster'])&&!empty($full['imgPoster']))$d['poster']=a2_local($full['imgPoster']);
+        $meta['_duplex_native_bg']=$meta['imgBackdrops'];
         if($preserveCached){
             $hint=CbmlStore::read(self::data().'/native-ids106/'.sha1($mid).'.json');$prior=cbml_get($hint,'cid')?self::entry($hint['cid']):array();
             foreach(cbml_get($prior,'seed',array())as$k=>$v)if(empty($d[$k])&&$v)$d[$k]=$v;
             $old=cbml_get($prior,'meta',array());
+            if(empty($meta['_duplex_native_bg'])&&!empty($old['_duplex_native_bg']))$meta['_duplex_native_bg']=$old['_duplex_native_bg'];
             foreach(array('sources','rating')as$k)$meta[$k]=array_merge(cbml_get($old,$k,array()),cbml_get($meta,$k,array()));
             foreach(array('imgLogo','imgBackdrops','people','seasons')as$k)if(empty($meta[$k])&&!empty($old[$k]))$meta[$k]=$old[$k];
             if(!a2_local(cbml_get($meta,'description',array()))&&!empty($old['description']))$meta['description']=$old['description'];
@@ -167,7 +196,7 @@ class DuplexNative {
         foreach($queue as$item){$mid=(string)cbml_get($item,'native_id','');if(!preg_match('/^[a-f0-9]{24}$/D',$mid))continue;
             $p=self::data().'/native-meta-'.sha1($mid).'.json';$c=CbmlStore::read($p);$r=cbml_get($c,'value',array());if(cbml_get($r,'id')!==$mid)$r=array();
             $native=self::cachedDocument($mid);$raws[$mid]=array_merge($r,$native);
-            if((!$raws[$mid]||(empty($raws[$mid]['sources'])&&empty($raws[$mid]['imgLogo'])&&empty($c['artwork_full'])))&&cbml_get($c,'retry_artwork_after',0)<=$now)$need[$mid]=true;
+            if((!$raws[$mid]||(empty($raws[$mid]['imgBackdrops'])&&empty($c['fanart_checked109'])))&&cbml_get($c,'retry_artwork_after',0)<=$now)$need[$mid]=true;
         }
         if($need){$wanted=array_slice(array_keys($need),0,12);$found=array();
             foreach(CbmlA2Source::mdbArtworkBatch($wanted)as$r){$mid=(string)cbml_get($r,'id','');if(!in_array($mid,$wanted,true))continue;$found[$mid]=true;
@@ -175,13 +204,13 @@ class DuplexNative {
                 // Re-read after the RPC: the card worker may have filled them.
                 unset($r['recommendations'],$r['seasons']);$raws[$mid]=$r;
                 $c=CbmlStore::read(self::data().'/native-meta-'.sha1($mid).'.json');$previous=cbml_get($c,'value',array());if(cbml_get($previous,'id')!==$mid)$previous=array();
-                CbmlStore::write(self::data().'/native-meta-'.sha1($mid).'.json',array('until'=>$now+86400,'artwork_full'=>true,'value'=>array_merge($previous,$r)));
+                CbmlStore::write(self::data().'/native-meta-'.sha1($mid).'.json',array('until'=>$now+86400,'artwork_full'=>true,'fanart_checked109'=>!empty($r['imgBackdrops']),'retry_artwork_after'=>empty($r['imgBackdrops'])?$now+3600:0,'value'=>array_merge($previous,$r)));
             }
             foreach($wanted as$mid)if(empty($found[$mid])){$c=CbmlStore::read(self::data().'/native-meta-'.sha1($mid).'.json');if(!is_array($c))$c=array();$c['retry_artwork_after']=$now+15;CbmlStore::write(self::data().'/native-meta-'.sha1($mid).'.json',$c);}
         }
         $out=array();foreach($queue as$item){$mid=(string)cbml_get($item,'native_id','');$raw=cbml_get($raws,$mid,array());$d=$item['d'];
             if($raw){$series=CbmlMetadata::isSeries($d);if(isset($raw['type'])&&($raw['type']==='series')!==$series)continue;
-                $item['meta']=array_merge(cbml_get($item,'meta',array()),CbmlMetadata::sanitize($raw));if(empty($d['name']))$d['name']=a2_local(cbml_get($raw,'title',array()));if(empty($d['year']))$d['year']=(int)cbml_get($raw,'year',0);
+                $item['meta']=array_merge(cbml_get($item,'meta',array()),CbmlMetadata::sanitize($raw));$item['meta']['_duplex_native_bg']=cbml_get($raw,'imgBackdrops',array());if(empty($d['name']))$d['name']=a2_local(cbml_get($raw,'title',array()));if(empty($d['year']))$d['year']=(int)cbml_get($raw,'year',0);
             }$item['d']=$d;$out[]=$item;
         }return $out;
     }

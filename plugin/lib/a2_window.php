@@ -258,8 +258,7 @@ class CbmlA2Window {
         elseif($type==='fact')$title=cbml_get(cbml_get($this->spec,'fact',array()),'title','Интересная информация');
         elseif($type==='trailers')$title='Трейлеры · '.$title;
         elseif($type==='extras')$title='Дополнительные материалы · '.$title;
-        if($type==='movie'&&!empty($c['logo']))$a->nodes[]=a2_node('image',224,101,1250,120,array('url'=>$c['logo'],'alpha'=>255,'keep_aspect_ratio'=>true,'upscale_enabled'=>true));
-        else $a->txt($title,224,112,1410,112,45,'#FFF1F3F7',2);
+        $a->txt($title,224,112,1410,112,45,'#FFF1F3F7',2);
         $a->img('divider',224,241,1400,2);
         $a->nodes[]=a2_node('scroll_pane',224,270,1430,640,array('panel'=>array('children'=>array(a2_node('panel',0,0,1430,$this->height,array('children'=>$body,'alpha'=>255),'sheet_content'))),'view_width'=>1430,'view_height'=>$this->height,'view_position'=>array('x'=>0,'y'=>$this->offset)),'sheet_body');
         if($this->height>640)$a->nodes[]=a2_node('scrollbar',1680,278,10,625,array('scroll_pane_id'=>'sheet_body','vertical'=>true));
@@ -300,7 +299,8 @@ class CbmlA2Window {
             $this->offset=max(0,min($this->height-640,62+108*$this->selected-220));
             return a2_action('change_gcomps',array('change_defs'=>array(array('id'=>'sheet','children'=>a2_lazy_images($this->draw()),'transition'=>'none')),'sel_state'=>$this->serialState()));
         }
-        $step=$page||$key==='left'||$key==='right'?520:40;
+        $pageArrow=in_array($this->spec['type'],array('movie','actor'),true)&&($key==='up'||$key==='down');
+        $step=$page||$pageArrow||$key==='left'||$key==='right'?520:40;
         $this->offset=max(0,min($this->height-640,$old+($key==='down'||$key==='right'||$key==='p_minus'?$step:($key==='up'||$key==='left'||$key==='p_plus'?-$step:0))));
         $delta=$this->offset-$old;$state=$this->serialState();
         if(!$delta)return a2_action('change_gcomps',array('num_steps'=>1,'change_defs'=>array(),'sel_state'=>$state));

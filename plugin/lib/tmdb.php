@@ -16,7 +16,7 @@ class DuplexTmdb {
     static function saveKey($dir,$key){$key=trim((string)$key);if(!self::validKey($key))throw new Exception('Вставьте API-ключ или Read Access Token TMDb целиком.');$p=self::configPath($dir);CbmlStore::write($p,array('key'=>$key));@chmod($p,0600);}
     static function type($card){return !empty($card['is_series'])||cbml_get($card,'type')==='series'||cbml_get($card,'tab')==='series'?'tv':'movie';}
     static function request($dir,$path,$params=array()){
-        if(!preg_match('~^/(?:movie/[0-9]+(?:/(?:reviews|images|credits|videos))?|tv/[0-9]+(?:/(?:season/[0-9]+|reviews|images|aggregate_credits|videos))?|find/tt[0-9]+|search/(?:movie|tv)|person/[0-9]+)$~D',$path))return null;
+        if(!preg_match('~^/(?:movie/[0-9]+(?:/(?:reviews|images|credits|videos))?|tv/[0-9]+(?:/(?:season/[0-9]+|reviews|images|aggregate_credits|videos))?|collection/[0-9]+|find/tt[0-9]+|search/(?:movie|tv)|person/[0-9]+)$~D',$path))return null;
         if(self::$transport)return call_user_func(self::$transport,$path,$params);
         $key=self::key($dir);if(!$key||!function_exists('curl_init'))return null;
         $headers=array('Accept: application/json');

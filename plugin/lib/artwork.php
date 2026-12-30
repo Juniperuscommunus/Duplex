@@ -8,8 +8,10 @@ class DuplexArtwork {
   // Source adaptation only; no downloading, conversion, competing logo cache or scene cache.
   if(!empty($meta['sources']))$card['sources']=array_merge(cbml_get($card,'sources',array()),$meta['sources']);
   $logo=CbmlPreview::seriesLogo($meta);if($logo){$card['logo']=$logo;$card['_logo_url']=$logo;$card['_logo_source']='dune';}
-  if(empty($card['bg'])&&!empty($meta['imgBackdrops']))$card['bg']=$meta['imgBackdrops'];
-  if(isset($card['bg'])){$bg=array();foreach((array)$card['bg']as$u)if(is_string($u)&&strpos($u,'/cgi-bin/plugins/duplex/card?')===false&&strpos($u,'/poster-cache/card/v1/')===false)$bg[]=$u;$card['bg']=array_values(array_unique($bg));}
+  $mid=(string)cbml_get($card,'_native_id','');$hint=cbml_get($meta,'_duplex_native_bg',array());
+  $old=cbml_get($card,'_duplex_native_bg',cbml_get($previous,'_duplex_native_bg',array()));
+  $card['_duplex_native_bg']=DuplexNative::backdrops($mid,$hint,$old);
+  $card['bg']=$card['_duplex_native_bg'];
   return $card;
  }
  static function warm($base,$data,$scope,$d,$meta){

@@ -15,13 +15,14 @@ class DuplexArtworkScene {
  static function mayResolve($c){return self::identity($c)!==null;}
  static function failed($dir,$c,$n=0){return array();}
  static function fallback($dir,$c,$n=0){$r=DuplexMelange::card($c);return array('url'=>$r['bg'],'mask'=>$r['mask']);}
- static function plain($c,$n=0){$c['_art_index']=$n;$t=DuplexMelange::tile($c);if($t&&$t['background']!=='')return self::backdropCached(mel_catv_background($t['background']));$b=cbml_get($c,'bg',array());return $b?$b[$n%count($b)]:'';}
+ static function plain($c,$n=0){$c['_art_index']=$n;$t=DuplexMelange::tile($c);return $t&&$t['background']!==''?self::backdropCached($t['background']):'';}
  static function backdropCached($url){$path=CbmlA2Images::dir().'/source-'.sha1($url).'.bin';return is_file($path)&&filesize($path)>128?'file://'.$path:$url;}
  static function warmBackdrop($c,$n=0){
   $url=self::plain($c,$n);if(strpos($url,'file://')===0)return true;
-  $prefix=preg_replace('~stremio/$~','',MEL_CAT_BASE).'poster-cache/background/';
-  if(strpos($url,$prefix)!==0)return false;
-  return CbmlA2Images::fetch($url,CbmlA2Images::dir().'/source-'.sha1($url).'.bin')!=='';
+  if(!preg_match('~^https?://~i',$url))return false;
+  if(CbmlA2Images::nativeCache($url))return true;
+  $ok=CbmlA2Images::fetch($url,CbmlA2Images::dir().'/source-'.sha1($url).'.bin')!=='';
+  if(!$ok)DuplexLog::limited('FANART_FETCH_FAILED');return $ok;
  }
  static function title($dir,$url){return '';}
  static function render($path){header('Status: 410 Gone');return false;}

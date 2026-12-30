@@ -29,7 +29,7 @@ class DuplexFolderLinks {
     }
     static function baseManifest($xml){
         $a=substr_count($xml,self::START);$b=substr_count($xml,self::END);if(!$a&&!$b)return $xml;
-        if($a!==1||$b!==1)throw new Exception('Повреждена разметка точек входа Дуплекса.');
+        if($a!==1||$b!==1)throw new Exception('Повреждена разметка точек входа DuPlex.');
         return preg_replace('~\n?'.preg_quote(self::START,'~').'.*?'.preg_quote(self::END,'~').'\n?~s','',$xml);
     }
     static function baseConfig($text,$j){
@@ -53,7 +53,7 @@ class DuplexFolderLinks {
         $roots=array();foreach(self::discover($p)as$id=>$r)if(!self::hidden($plain,$r['native_id']))$roots[$id]=$r;
         if(!$roots){self::restore($p);return false;}
         $mf=$p->plugin.'/dune_plugin.xml';$xml=self::baseManifest((string)@file_get_contents($mf));
-        if(substr_count($xml,'</entry_points>')!==1)throw new Exception('Не найден раздел точек входа Дуплекса.');
+        if(substr_count($xml,'</entry_points>')!==1)throw new Exception('Не найден раздел точек входа DuPlex.');
         $next=str_replace('</entry_points>',"\n".self::START.self::entries($roots).self::END."\n</entry_points>",$xml);
         $hides=array();$after=$plain;foreach($roots as$r){$hides[]=$r['native_id'];$after.=($after!==''&&substr($after,-1)!=="\n"?"\n":'').'-'.$r['native_id']."\n";}
         $originalExists=duplex_get($old,'owner')==='duplex'&&$current===duplex_get($old,'applied_config')?(bool)duplex_get($old,'original_exists'):$exists;
@@ -83,7 +83,7 @@ class DuplexFolderLinks {
             $screen->reset_list_cache();
     }
     static function open($p,$id,$files=false){
-        $r=self::entry($p->base,$id);$s=DuplexStore::read($p->data.'/state.json',array());if(!$r||empty($s['enabled']))return cbml_message('Перезапустите интерфейс после изменения настроек Дуплекса.');
+        $r=self::entry($p->base,$id);$s=DuplexStore::read($p->data.'/state.json',array());if(!$r||empty($s['enabled']))return cbml_message('Перезапустите интерфейс после изменения настроек DuPlex.');
         if($files){$a=cbml_input('linked_files',array('folder_id'=>$r['folder_id']));$a['plugin_name']='shell_ext';return $a;}
         /* GenreRows adds global history/new/tag rows even with a folder filter.
            GenreMovies applies the folder to the complete movie range. */

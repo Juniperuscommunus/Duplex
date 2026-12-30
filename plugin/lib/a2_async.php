@@ -63,11 +63,18 @@ class CbmlA2Prefetch {
   $c=curl_init('http://127.0.0.1:'.$port.'/cgi-bin/do?cmd=status&result_syntax=json');curl_setopt($c,CURLOPT_RETURNTRANSFER,true);if(defined('CURLOPT_TIMEOUT_MS'))curl_setopt($c,CURLOPT_TIMEOUT_MS,300);else curl_setopt($c,CURLOPT_TIMEOUT,1);$r=@curl_exec($c);curl_close($c);$s=is_string($r)?json_decode($r,true):null;self::$playerState=(string)cbml_get($s,'player_state','');return self::isPlaying(self::$playerState);
  }
  static function running($active,$job,$deadline){return cbml_get($active,'token')===$job&&microtime(true)<$deadline&&!self::playing();}
+ static function workerRunning($dir){
+  $lock=@fopen($dir.'/.images21.lock','c');if(!$lock)return false;
+  $available=@flock($lock,LOCK_EX|LOCK_NB);if($available)flock($lock,LOCK_UN);fclose($lock);return !$available;
+ }
  static function start($a){
   $token=substr(sha1($a->url),0,20);$active=CbmlStore::read($a->data.'/.images21');
-  CbmlStore::write($a->data.'/.images21',array('token'=>$token,'url'=>$a->url,'at'=>time()));
-  if(cbml_get($active,'token')===$token&&time()-cbml_get($active,'at',0)<45)return;
-  CbmlA2Load::spawn($a->path,'images',$token);
+  $dir=dirname($a->path);$result=CbmlStore::read($dir.'/.images-result21');
+  $queued=microtime(true)-cbml_get($active,'at',0)<3
+   &&(cbml_get($result,'token')!==$token||cbml_get($result,'finished',0)<cbml_get($active,'at',0));
+  $running=cbml_get($active,'token')===$token&&(self::workerRunning($dir)||$queued);
+  CbmlStore::write($a->data.'/.images21',array('token'=>$token,'url'=>$a->url,'at'=>microtime(true)));
+  if(!$running)CbmlA2Load::spawn($a->path,'images',$token);
  }
  static function cancel($a){CbmlStore::write($a->data.'/.images21',array());}
  static function relatedArtwork($a){
@@ -80,33 +87,45 @@ class CbmlA2Prefetch {
   }
   if($queue)CbmlA2Banner::neighborsSchedule(DuplexNative::data(),DuplexNative::SCOPE,$queue);
  }
- static function collect($a){
-  $queue=array();$add=function($url,$w,$h,$r,$fit='cover')use(&$queue){if(!$url)return;$u=CbmlA2Images::url($url,$w,$h,$r,$fit);if(preg_match('/[?&]i=([a-f0-9]{40})$/D',$u,$m))$queue[$m[1]]=$m[1];};
-  if($a->person){foreach($a->person['films'] as $m)$add($m[1],195,292,16);return array_values($queue);}
-  foreach(cbml_get($a->card,'cast',array()) as $p)$add(CbmlA2Source::photoUrl($p[2]),166,166,83,'portrait');
-  foreach(array('directors','writers') as $k)foreach(array_slice(cbml_get($a->card,$k,array()),0,2) as $p)$add(CbmlA2Source::photoUrl($p[2]),110,110,55,'portrait');
-  $seasons=cbml_get($a->card,'seasons',array());$selected=(int)CbmlStore::read($a->path.'.season');
-  foreach($seasons as $s)$add(cbml_get($s,'poster'),195,292,16);
-  if(isset($seasons[$selected]))foreach($seasons[$selected]['episodes'] as $e)$add(cbml_get($e,'image'),320,180,16);
-  foreach(cbml_get($a->card,'similar',array()) as $m)$add($m[1],195,292,16);
-  foreach($seasons as $i=>$s)if($i!==$selected)foreach($s['episodes'] as $e)$add(cbml_get($e,'image'),320,180,16);
+ static function collect($a,$limit=0,$seen=array()){
+  $queue=array();$add=function($url,$w,$h,$r,$fit='cover')use(&$queue,$limit,$seen){
+   if(!$url||($limit>0&&count($queue)>=$limit))return;
+   $u=CbmlA2Images::url($url,$w,$h,$r,$fit);
+   if(preg_match('/[?&]i=([a-f0-9]{40})$/D',$u,$m)&&!isset($seen[$m[1]]))$queue[$m[1]]=$m[1];
+  };
+  if($a->person){foreach($a->person['films'] as$m)$add($m[1],195,292,16);return array_values($queue);}
+  $cast=cbml_get($a->card,'cast',array());$seasons=cbml_get($a->card,'seasons',array());
+  $selected=(int)CbmlStore::read($a->path.'.season');$episodes=isset($seasons[$selected])?cbml_get($seasons[$selected],'episodes',array()):array();
+  /* Show a few of each visible strip before exhausting any one image category. */
+  foreach(array_slice($cast,0,2)as$p)$add(CbmlA2Source::photoUrl($p[2]),166,166,83,'portrait');
+  foreach(array_slice($seasons,0,2)as$s)$add(cbml_get($s,'poster'),195,292,16);
+  foreach(array_slice($episodes,0,3)as$e)$add(cbml_get($e,'image'),320,180,16);
+  foreach(array_slice($cast,2,2)as$p)$add(CbmlA2Source::photoUrl($p[2]),166,166,83,'portrait');
+  foreach(array_slice($seasons,2,6)as$s)$add(cbml_get($s,'poster'),195,292,16);
+  foreach(array_slice($episodes,3,2)as$e)$add(cbml_get($e,'image'),320,180,16);
+  foreach(array_slice($cast,4)as$p)$add(CbmlA2Source::photoUrl($p[2]),166,166,83,'portrait');
+  foreach(array('directors','writers')as$k)foreach(array_slice(cbml_get($a->card,$k,array()),0,2)as$p)$add(CbmlA2Source::photoUrl($p[2]),110,110,55,'portrait');
+  foreach(array_slice($seasons,8)as$s)$add(cbml_get($s,'poster'),195,292,16);
+  foreach(array_slice($episodes,5)as$e)$add(cbml_get($e,'image'),320,180,16);
+  foreach(cbml_get($a->card,'franchise',array())as$m)$add($m[1],195,292,16);
+  foreach(cbml_get($a->card,'similar',array())as$m)$add($m[1],195,292,16);
+  foreach($seasons as$i=>$s)if($i!==$selected)foreach(cbml_get($s,'episodes',array())as$e)$add(cbml_get($e,'image'),320,180,16);
   return array_values($queue);
  }
  static function run($data,$scope,$id,$job){
   $dir=$data.'/a2/'.$scope;$lock=@fopen($dir.'/.images21.lock','c');if(!$lock)return;$held=false;$wait=microtime(true)+8;do{$held=flock($lock,LOCK_EX|LOCK_NB);if($held)break;$active=CbmlStore::read($dir.'/.images21');if(cbml_get($active,'token')!==$job){fclose($lock);return;}usleep(120000);}while(microtime(true)<$wait);if(!$held){fclose($lock);return;}
-  usleep(900000);$seen=array();$artRevision='';$deadline=microtime(true)+180;
+  usleep(250000);$seen=array();$artRevision='';$priority=0;$backdrop=false;$deadline=microtime(true)+180;
   do{
    $active=CbmlStore::read($dir.'/.images21');if(!self::running($active,$job,$deadline))break;
-   $a=CbmlA2::restore($data,$scope,$active['url']);$a->card=DuplexArtwork::select($a->data,$a->card);$todo=self::collect($a);$worked=false;$priority=0;$backdrop=false;$revision=sha1(json_encode($a->person?cbml_get($a->person,'films',array()):cbml_get($a->card,'similar',array())));if($revision!==$artRevision){self::relatedArtwork($a);$artRevision=$revision;}
+   $a=CbmlA2::restore($data,$scope,$active['url']);$a->card=DuplexArtwork::select($a->data,$a->card);$todo=self::collect($a,4,$seen);$worked=false;$revision=sha1(json_encode($a->person?cbml_get($a->person,'films',array()):cbml_get($a->card,'similar',array())));if($revision!==$artRevision){self::relatedArtwork($a);$artRevision=$revision;}
    foreach($todo as $token){if(isset($seen[$token]))continue;$active=CbmlStore::read($dir.'/.images21');if(!self::running($active,$job,$deadline))break 2;
     // A single low-priority decode/download at a time leaves foreground workers free.
     CbmlA2Images::render($token);$seen[$token]=true;$worked=true;$priority++;
     // Keep the first visible portraits ahead of the optional lower-ribbon background.
-    if(!$backdrop&&!$a->pid&&$priority>=7&&self::running(CbmlStore::read($dir.'/.images21'),$job,$deadline)){DuplexArtworkScene::warmBackdrop($a->card,$a->pref[0]);$backdrop=true;}
-    usleep(80000);
+    if(!$backdrop&&!$a->pid&&empty($a->card['is_series'])&&$priority>=7&&self::running(CbmlStore::read($dir.'/.images21'),$job,$deadline)){DuplexArtworkScene::warmBackdrop($a->card,$a->pref[0]);$backdrop=true;}
+    usleep(30000);
    }
-   if(!$backdrop&&!$a->pid&&self::running(CbmlStore::read($dir.'/.images21'),$job,$deadline))DuplexArtworkScene::warmBackdrop($a->card,$a->pref[0]);
-   if(!$worked&&!CbmlA2Load::pending($a))break;usleep(500000);
+   if(!$worked){if(!$backdrop&&!$a->pid&&self::running(CbmlStore::read($dir.'/.images21'),$job,$deadline)){DuplexArtworkScene::warmBackdrop($a->card,$a->pref[0]);$backdrop=true;}if(!CbmlA2Load::pending($a))break;usleep(300000);}
   }while(microtime(true)<$deadline);
   if(isset($a)&&!$a->person&&microtime(true)<$deadline){
    $people=array();foreach(array_slice(cbml_get($a->card,'cast',array()),0,7) as $p)$people[]=array($p,0);foreach(array(1=>'directors',2=>'writers') as $role=>$field)foreach(array_slice(cbml_get($a->card,$field,array()),0,2) as $p)$people[]=array($p,$role);foreach(array_slice(cbml_get($a->card,'cast',array()),7) as $p)$people[]=array($p,0);
@@ -117,7 +136,7 @@ class CbmlA2Prefetch {
     }catch(Exception $e){}
    }
   }
-  CbmlStore::write($dir.'/.images-result21',array('token'=>$job,'images'=>count($seen),'profiles'=>isset($profiles)?$profiles:0,'finished'=>time()));
+  CbmlStore::write($dir.'/.images-result21',array('token'=>$job,'images'=>count($seen),'profiles'=>isset($profiles)?$profiles:0,'finished'=>microtime(true)));
   flock($lock,LOCK_UN);fclose($lock);
  }
 }

@@ -8,8 +8,9 @@ class DuplexShellPlugin extends MainPlugin {
     function __construct(){
         parent::__construct();
         $p=new DuplexPaths(null,dirname(dirname(__FILE__)));$s=DuplexStore::read($p->data.'/state.json',array());
-        if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse29-cached-overview';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}
-        DuplexStore::write($p->data.'/active.json',array('integration'=>duplex_get($s,'integration'),'pid'=>getmypid(),'at'=>time()));
+        /* Optional state must never stop the native shell when storage is full. */
+        try{if(class_exists('UiDirty',false)&&!empty($s['enabled'])){$style=duplex_get($s,'integration').':browse29-cached-overview';$path=$p->data.'/browse-style.json';$old=DuplexStore::read($path);if(duplex_get($old,'style')!==$style){UiDirty::add_to_epfs_state(UiDirty::mc_flags()|UiDirty::mdb_flags());DuplexStore::write($path,array('style'=>$style));}}}catch(Exception $e){DuplexLog::event('BROWSE_STATE_WRITE_FAILED');}
+        try{DuplexStore::write($p->data.'/active.json',array('integration'=>duplex_get($s,'integration'),'pid'=>getmypid(),'at'=>time()));}catch(Exception $e){DuplexLog::event('ACTIVE_STATE_WRITE_FAILED');}
     }
     private function ownURL($url){return is_string($url)&&($url==='duplex_people'||strpos($url,'a2v19:')===0||strpos($url,'a2e19:')===0||strpos($url,'a2w:')===0);}
     private function enabled(){$s=DuplexStore::read(DuplexNative::data().'/state.json');return !empty($s['enabled']);}
@@ -35,17 +36,17 @@ class DuplexShellPlugin extends MainPlugin {
         /* Presentation URLs already contain the logo and mask. Feeding one back
          * to the compositor would recursively request its own CGI endpoint. */
         if(is_string($bg)&&strpos($bg,'/cgi-bin/plugins/duplex/card?')!==false)$bg='';
-        if((string)cbml_get($shown,'cid')===(string)$d['id']&&is_string($bg)&&$bg!==''){$a->card['bg']=array_values(array_unique(array_merge(array($bg),cbml_get($a->card,'bg',array()))));$a->pref[0]=0;}
+        if((string)cbml_get($shown,'cid')===(string)$d['id']&&is_string($bg)&&$bg!==''&&in_array($bg,cbml_get($a->card,'_duplex_native_bg',array()),true)){$a->card['bg']=array_values(array_unique(array_merge(array($bg),cbml_get($a->card,'bg',array()))));$a->pref[0]=0;}
         DuplexNative::applyTechnical($a,$d);DuplexNative::enrich($a,$movie);CbmlStore::write($a->path,$a->card);$v=$a->view();if(isset($u->path)){$v['data']['actions']['timer']=a2_key('paint_ready',$a->url);$v['data']['timer']=array('delay_ms'=>200);}return $v;
     }
     public function get_folder_view_v2($url,$sel,&$cookies){
         $s=DuplexStore::read(DuplexNative::data().'/state.json');
         if(empty($s['enabled'])&&!$this->ownURL($url))return parent::get_folder_view_v2($url,$sel,$cookies);
-        if(empty($s['enabled']))return array('view_kind'=>'view_controls','multiple_views_supported'=>false,'data'=>array('defs'=>array(cbml_label('Дуплекс выключен. Нажмите RETURN и перезапустите интерфейс.')),'initial_sel_ndx'=>-1));
+        if(empty($s['enabled']))return array('view_kind'=>'view_controls','multiple_views_supported'=>false,'data'=>array('defs'=>array(cbml_label('DuPlex выключен. Нажмите RETURN и перезапустите интерфейс.')),'initial_sel_ndx'=>-1));
         if($this->ownURL($url))return $this->ownView($url,$sel);
         $u=MediaURL::decode($url);
         if(HD::get($u,'screen_id')==='movie'&&!HD::get($u,'duplex_stock',false)){
-            try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){$code=preg_match('/^[A-Z_]+$/D',$e->getMessage())?$e->getMessage():'CARD_ERROR';DuplexStore::write(DuplexNative::data().'/last-card-error.json',array('code'=>$code,'file'=>basename($e->getFile()),'line'=>$e->getLine(),'at'=>time()));hd_print('Duplex: native card fallback '.$code);}
+            try{return $this->movieView($url,$sel,$cookies);}catch(Exception $e){$code=preg_match('/^[A-Z_]+$/D',$e->getMessage())?$e->getMessage():'CARD_ERROR';try{DuplexStore::write(DuplexNative::data().'/last-card-error.json',array('code'=>$code,'file'=>basename($e->getFile()),'line'=>$e->getLine(),'at'=>time()));}catch(Exception $ignored){}hd_print('Duplex: native card fallback '.$code);}
         }
         /* Direct Sources entries bypass the native genre-enter cache reset.
            Rebuild only this indexed folder's ID range; image caches stay warm. */

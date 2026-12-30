@@ -90,11 +90,13 @@ class CbmlA2Skin {
     }
     static function roundedImage($url,$x,$y,$w,$h,$radius,$id=null,$alpha=255,$cover=false,$fallback='',$fit=null) {
         $radius=max(0,min((int)$radius,(int)($w/2),(int)($h/2)));$kids=array();
+        $original=CbmlA2Images::original($url);if($original!=='')$url=$original;
         $mode=$fit==='portrait'?'portrait':'cover';
         $masked=CbmlA2Images::url($url,$w,$h,$radius,$mode);
         if($masked!==''){
             $props=array('url'=>$masked,'alpha'=>$alpha,'keep_aspect_ratio'=>false,'upscale_enabled'=>true);
             if($fallback){$failed=CbmlA2Images::url($fallback,$w,$h,$radius,$mode);if($failed&&$failed!==$masked)$props['load_failed_url']=$failed;}
+            elseif($url!==''&&$url!==$masked)$props['load_failed_url']=$url;
             return a2_node('panel',$x,$y,$w,$h,array('alpha'=>255,'children'=>array(a2_node('image',0,0,$w,$h,$props))),$id);
         }
         $iw=$w;$ih=$h;

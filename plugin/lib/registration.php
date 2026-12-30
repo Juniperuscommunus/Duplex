@@ -42,7 +42,7 @@ class DuplexRegistration {
             if(!is_array($r)||!isset($r['original'],$r['parked'],$r['xml'],$r['main'])||basename(dirname($r['original']))!=='dune_plugins'||dirname($r['parked'])!==dirname(dirname($r['original']))||!preg_match('/^\.duplex-shell_ext-[a-f0-9]{40}$/D',basename($r['parked'])))throw new Exception('Не удалось проверить журнал внешней оболочки. Файлы сохранены.');
             if(!file_exists($r['parked'])&&is_dir($r['original'])&&@hash_file('sha256',$r['original'].'/dune_plugin.xml')===$r['xml'])continue;
             if(file_exists($r['original'])||is_link($r['original']))throw new Exception('На накопителе появилась другая папка shell_ext. Обе копии сохранены.');
-            if(!is_dir($r['parked'])||is_link($r['parked'])||@hash_file('sha256',$r['parked'].'/dune_plugin.xml')!==$r['xml'])throw new Exception('Для восстановления прежней оболочки подключите её накопитель. Данные Дуплекса сохранены.');
+            if(!is_dir($r['parked'])||is_link($r['parked'])||@hash_file('sha256',$r['parked'].'/dune_plugin.xml')!==$r['xml'])throw new Exception('Для восстановления прежней оболочки подключите её накопитель. Данные DuPlex сохранены.');
             if(!rename($r['parked'],$r['original']))throw new Exception('Не удалось восстановить прежнюю оболочку на накопителе. Файлы сохранены.');
         }
         if(!unlink(self::journal($p)))throw new Exception('Не удалось завершить восстановление прежней оболочки.');

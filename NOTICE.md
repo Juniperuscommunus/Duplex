@@ -2,7 +2,7 @@
 
 * Интерфейс перенесён из принятой пользователем сборки Медиатеки A2 test22,
   проекта Juniperus_communus. Код поставщика cbilling,
-  его ключи и персональные настройки в Дуплекс не включены.
+  его ключи и персональные настройки в DuPlex не включены.
 * QR Code for PHP5, Copyright (c) 2009 Kazuhiko Arase, MIT. Исходные уведомления
   сохранены в `plugin/lib/qr`; текст MIT поставляется с плагином.
 * ARM-обработчик изображений написан на Go, использует стандартную библиотеку.
@@ -16,13 +16,13 @@
 * Файлы прошивки Dune не распространяются. Плагин взаимодействует с установленной
   прошивкой и сторонними API; права на их содержимое принадлежат правообладателям.
 
-* Для русских логотипов используется общая конфигурация чтения AIOMetadata, опубликованная в [Melange catalog.php](https://github.com/a1d4r/dune-hd-melange/blob/main/plugin/melange/catalog.php). Личные ключи не распространяются.
+* Для части сведений может использоваться конфигурация Melange из [catalog.php](https://github.com/a1d4r/dune-hd-melange/blob/main/plugin/melange/catalog.php). Личные ключи не распространяются.
 
 * TMDb: This product uses the TMDB API but is not endorsed or certified by TMDB.
   Общий ключ чтения приложения включён по прямому разрешению владельца для некоммерческого использования. Условия API TMDb действуют отдельно от MIT на код: <https://developer.themoviedb.org/docs/faq>.
 * `plugin/a2/tmdb.png`: утверждённый логотип TMDb, raster derivative of the blue_square_2 logo by Travis Bell; CC BY-SA 4.0, подробности и ссылки в `plugin/licenses/TMDB_LOGO.txt`. Лицензия MIT на код не заменяет лицензию этого изображения и права на товарный знак.
 
-Автор Меланжа — [a1d4r](https://forum.hdtv.ru/index.php?showuser=159671). Сценарий ввода ключа с телефона в Дуплексе сделан по образцу настроек Меланжа; реализация и используемая библиотека QR-кода указаны в README.
+Автор Меланжа — [a1d4r](https://forum.hdtv.ru/index.php?showuser=159671). Сценарий ввода ключа с телефона в DuPlex сделан по образцу настроек Меланжа; реализация и используемая библиотека QR-кода указаны в README.
 
 
 Current development branch reuses Melange 0.86.0 client code under MIT.
@@ -43,13 +43,9 @@ the original bounded batch loader. Duplex host bindings retain its own playback,
 favorites, TV isolation and lower ribbons; Melange private user stores are not
 imported. Retired partial header/resident implementations have been removed.
 
-The external AIOMetadata /poster-cache/card/v1/ composition service is required
-for composed artwork. Server code is not bundled. Its inspected source is
-https://github.com/a1d4r/aiometadata/blob/melange/addon/lib/posterCache/card.ts
-(revision 3a012fd4ca9f0688b744b7369b750f0e8dcebc59).
-No GPL server source is copied into this package. The Duplex image helper remains
-for portraits and lower ribbons, not the main Melange composition. Content,
-service and trademark terms apply separately from MIT on the plugin.
+Melange's external AIOMetadata artwork compositor is not required for DuPlex fanart. The source URL is obtained from Dune data or cache and can point to a third-party host. Titles are rendered as text.
+
+For the optional franchise row, verbatim mel_cm_time from card_meta.php, mel_cm_parts_tiles and mel_cm_parts_key from card_more.php, and mel_oc_poster_rows from view_card_rows.php are included in franchise_parts.php. A DuPlex adapter obtains collection metadata from TMDb asynchronously; the original Melange collection server is not copied. The upstream MIT notice remains in the vendor directory. Content, service and trademark terms apply separately from MIT on the plugin.
 
 The original `mel_srch_rows_clear` function from Melange view_search.php is also
 copied verbatim (apart from line endings) into host_bindings.php. Its source hash

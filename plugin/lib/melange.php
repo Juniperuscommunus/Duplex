@@ -27,19 +27,15 @@ class DuplexMelange {
   if(!preg_match('/^tt[0-9]{1,10}$/D',$imdb))$imdb='';$tmdb=(string)cbml_get($s,$type==='series'?'TheMovieDBTV':'TheMovieDB','');if(!preg_match('/^[1-9][0-9]{0,9}$/D',$tmdb))$tmdb='';
   $id=$imdb!==''?$imdb:($tmdb!==''?'tmdb:'.$tmdb:'');return array('type'=>$type,'id'=>$id,'imdb'=>$imdb,'tmdb'=>$tmdb,'key'=>$type.':'.$id);
  }
- static function proxy($url,$kind){
-  $url=preg_replace('~^http://image[.]tmdb[.]org/~','https://image.tmdb.org/',(string)$url);$p=parse_url($url);if(!$p||isset($p['query'])||isset($p['user'])||isset($p['pass']))return '';
-  if(preg_match('~^https://image[.]tmdb[.]org/t/p/[a-z0-9_]+/[A-Za-z0-9]{10,40}[.](?:jpg|png|svg)$~D',$url))return preg_replace('~stremio/$~','',MEL_CAT_BASE).'poster-cache/'.$kind.'/'.$url;
-  $base=preg_replace('~stremio/$~','',MEL_CAT_BASE).'poster-cache/'.$kind.'/';return strpos($url,$base)===0?$url:'';
- }
  static function seed($c){
   $i=self::identity($c);$line=explode('    •    ',cbml_get($c,'line',''));$minutes=(int)cbml_get($c,'duration',0);
   if(!$minutes&&preg_match('/(?:(\d+) ч )?(\d+) мин/u',cbml_get($c,'line',''),$m))$minutes=(int)$m[1]*60+(int)$m[2];
   $genres=cbml_get($c,'genres',array());if(!$genres)foreach($line as$part)if(preg_match('/[а-яa-z]/iu',$part)&&strpos($part,' мин')===false&&strpos($part,' ч')===false){$genres=preg_split('/,\s*/u',$part);break;}
   $rates=array();$countries='';foreach(explode('     •     ',cbml_get($c,'ratings',''))as$p){if(preg_match('/^(IMDb|КП|TMDb)\s+([0-9.,]+)$/u',$p,$m))$rates[$m[1]]=str_replace(',','.',$m[2]);elseif($countries==='')$countries=$p;}
-  $bg=cbml_get($c,'bg',array());$logo=cbml_get($c,'_logo_url',cbml_get($c,'logo',''));$logo=self::proxy($logo,'logo');$back=$bg?self::proxy($bg[((int)cbml_get($c,'_art_index',0))%count($bg)],'background'):'';
+  $bg=DuplexNative::backdrops((string)cbml_get($c,'_native_id',''),cbml_get($c,'_duplex_native_bg',array()));$back=$bg?$bg[((int)cbml_get($c,'_art_index',0))%count($bg)]:'';$logo='';
   $cast=array();foreach((array)cbml_get($c,'cast',array())as$p)if(!empty($p[0]))$cast[]=$p[0];if(!$cast)$cast=preg_split('/,\s*/u',cbml_get($c,'names',''),-1,PREG_SPLIT_NO_EMPTY);
-  return mel_cat_tile(array('id'=>$i['id']!==''?$i['id']:'duplex-'.sha1(cbml_get($c,'_native_id',cbml_get($c,'name',''))),'type'=>$i['type'],'imdb_id'=>$i['imdb'],'_tmdbId'=>$i['tmdb'],'name'=>cbml_get($c,'name',''),'englishTitle'=>cbml_get($c,'original',''),'year'=>(string)cbml_get($c,'year',''),'description'=>CbmlA2::description(array('description'=>cbml_get($c,'desc',''))),'genres'=>$genres,'country'=>$countries,'runtime'=>$minutes>0?$minutes.'min':'','age'=>cbml_get($c,'age',preg_match('/(?:^|•)\s*(\d{1,2})\+?$/u',cbml_get($c,'line',''),$m)?$m[1].'+':''),'logo'=>$logo,'logoLang'=>$logo!==''?'ru':'','background'=>$back,'poster'=>cbml_get($c,'poster',''),'cast'=>$cast,'imdbRating'=>cbml_get($rates,'IMDb',''),'kpRating'=>cbml_get($rates,'КП',''),'seasons'=>(int)cbml_get($c,'season_count',0)),$i['type']);
+  $tile=mel_cat_tile(array('id'=>$i['id']!==''?$i['id']:'duplex-'.sha1(cbml_get($c,'_native_id',cbml_get($c,'name',''))),'type'=>$i['type'],'imdb_id'=>$i['imdb'],'_tmdbId'=>$i['tmdb'],'name'=>cbml_get($c,'name',''),'englishTitle'=>cbml_get($c,'original',''),'year'=>(string)cbml_get($c,'year',''),'description'=>CbmlA2::description(array('description'=>cbml_get($c,'desc',''))),'genres'=>$genres,'country'=>$countries,'runtime'=>$minutes>0?$minutes.'min':'','age'=>cbml_get($c,'age',preg_match('/(?:^|•)\s*(\d{1,2})\+?$/u',cbml_get($c,'line',''),$m)?$m[1].'+':''),'logo'=>$logo,'logoLang'=>$logo!==''?'ru':'','background'=>$back,'poster'=>cbml_get($c,'poster',''),'cast'=>$cast,'imdbRating'=>cbml_get($rates,'IMDb',''),'kpRating'=>cbml_get($rates,'КП',''),'seasons'=>(int)cbml_get($c,'season_count',0)),$i['type']);
+  if($tile){$tile['background']=$back;$tile['logo']='';$tile['logoLang']='';}return $tile;
  }
  static function tile($c){
   $t=self::seed($c);if(!$t)return null;$i=self::identity($c);if($i['id']==='')return $t;
@@ -49,30 +45,38 @@ class DuplexMelange {
   if(!$cached){$copy=mel_cat_cache_read('tile:'.$i['key']);$cached=$copy&&isset($copy['data'][0])?mel_cat_tile($copy['data'][0],$i['type']):null;}
   if($cached&&$cached['type']===$i['type']&&($i['imdb']!==''?$cached['imdb_id']===$i['imdb']:$cached['_tmdbId']===$i['tmdb'])){
    // As in the catalog: the tile already holds image addresses before focus.
-   foreach(array('background','logo','logoLang')as$k)if($t[$k]===''&&$cached[$k]!=='')$t[$k]=$cached[$k];
    foreach(array('description','genres','country','runtime','cast','englishTitle','imdbRating','kpRating','age','seasons')as$k)if(empty($t[$k])&&!empty($cached[$k]))$t[$k]=$cached[$k];
    $t['description']=CbmlA2::description(array('description'=>$t['description']),array('description'=>cbml_get($cached,'description','')));
   }
   $key=$i['key'].':'.cbml_get($c,'_native_id','').':'.(int)cbml_get($c,'_art_index',0);
-  $old=isset(MelCat::$on_screen['duplex'][$key])?MelCat::$on_screen['duplex'][$key]:null;
-  if($old&&$old['background']!==''&&$old['logo']!==''){foreach(array('background','logo','logoLang')as$k)$t[$k]=$old[$k];}
-  elseif($old){unset(MelCat::$on_screen['duplex'][$key]);}
   mel_catv_on_screen_add('duplex',array($key=>$t));
   if(count(MelCat::$on_screen['duplex'])>500)array_shift(MelCat::$on_screen['duplex']);
   return $t;
  }
- static function card($c){$t=self::tile($c);$r=mel_catv_card($t,true);if($t&&$t['background']===''&&!empty($c['bg'])){$r=mel_catv_card(array('background'=>$c['bg'][0],'logo'=>''),false);$r['nl']=null;}return $r;}
- static function warm($c){self::warmMany(array($c));$t=self::tile($c);return $t&&$t['background']!==''&&$t['logo']!=='';}
+ static function card($c){
+  $t=self::tile($c);$bg=$t?cbml_get($t,'background',''):'';
+  if($bg!==''){
+   $native=CbmlA2Images::nativeCache($bg);$prepared=CbmlA2Images::dir().'/source-'.sha1($bg).'.bin';
+   if($native)$bg='file://'.$native;elseif(is_file($prepared)&&filesize($prepared)>128)$bg='file://'.$prepared;
+  }
+  return array('bg'=>$bg!==''?$bg:MEL_CATV_IMG.'card0.jpg','nl'=>null,'mask'=>MEL_CATV_IMG.'mask.png','logo'=>false);
+ }
+ static function warm($c){self::warmMany(array($c));$t=self::tile($c);return $t&&$t['background']!=='';}
  static function warmMany($cards){
-  $dir=mel_data_dir();if(!is_dir($dir))@mkdir($dir,0700,true);
-  $pause=CbmlStore::read($dir.'/.prepare-pause.json');if(cbml_get($pause,'until',0)>time()&&cbml_get($pause,'until',0)<=time()+MEL_CPM_PAUSE_S)return;
-  $tiles=array();$groups=array();foreach($cards as$c){$i=self::identity($c);if($i['id']==='')continue;$tile=self::seed($c);if($tile&&($tile['background']===''||$tile['logo']==='')){$tiles[]=$tile;$groups[$i['type']][]=$tile;}}if(!$tiles)return;
-  if(!defined('MEL_VERSION'))define('MEL_VERSION','0.86.0');if(!defined('MEL_CA_BUNDLE'))define('MEL_CA_BUNDLE',rtrim(getenv('FS_PREFIX'),'/').'/firmware/certs/ca-bundle.crt');
-  require_once dirname(__FILE__).'/vendor/melange/net.php';require_once dirname(__FILE__).'/vendor/melange/http_client.php';
-  $lock=@fopen($dir.'/.prepare.lock','c');if(!$lock||!flock($lock,LOCK_EX|LOCK_NB)){if($lock)fclose($lock);return;}
-  // Original bounded parallel preparation, retry judgement and atomic cache.
-  MelCpm::$hold=mel_cpm_keys(array_map(function($t){return array($t['type'],$t['imdb_id'],$t['_tmdbId']);},$tiles));
-  $end=microtime(true)+6;$oldType=self::$requestType;foreach($groups as$type=>$group){$left=$end-microtime(true);if($left<MEL_CPM_MIN_S)break;self::$requestType=$type;mel_cpm_fill($group,$left,array());}self::$requestType=$oldType;if(mel_cpm_paused())CbmlStore::write($dir.'/.prepare-pause.json',array('until'=>MelCpm::$pause));flock($lock,LOCK_UN);fclose($lock);
+  /* Runs only in the detached worker; Dune's selected record chooses the URL. */
+  $dir=CbmlA2Images::dir();if(!is_dir($dir))@mkdir($dir,0700,true);$n=0;
+   foreach($cards as$c){$t=self::seed($c);$url=$t?cbml_get($t,'background',''):'';
+    $source=CbmlA2Images::source($url);
+    if(!preg_match('~^https?://~i',$source)||CbmlA2Images::nativeCache($source))continue;
+   $file=$dir.'/source-'.sha1($url).'.bin';if(is_file($file)&&filesize($file)>128)continue;
+    $failure=$file.'.failed';clearstatcache(true,$failure);
+    if(is_file($failure)&&time()-@filemtime($failure)<30)continue;
+    if(!CbmlA2Images::fetch($url,$file)){
+     @touch($failure);
+     DuplexLog::limited('FANART_FETCH_FAILED');
+    }
+   if(++$n>=3)break;
+  }
  }
  static function ratings($rates,$age){
   if(self::$activeCard!==null){$all=cbml_get(self::$activeCard,'ratings','');$host=array();foreach($rates as$r)$host[$r[0]]=$r;
@@ -103,6 +107,7 @@ class DuplexMelange {
   $previous=self::$activeCard;self::$activeCard=$c;
   try{$action=mel_catv_info($in);}catch(Exception $e){self::$activeCard=$previous;throw $e;}
   self::$activeCard=$previous;
+  $card=self::card($c);$action['data']['info']['bg_url']=$card['bg'];$action['data']['info']['nl_bg_url']=$card['nl'];$action['data']['info']['mask_url']=$card['mask'];
   $action['data']['info']['item_id']=$native;
   // The internal catalog folder is for layout only. Native timer events omit
   // folder_key: let Dune target its current pane rather than a synthetic URL.

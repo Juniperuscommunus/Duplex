@@ -11,7 +11,7 @@ function cbml_labels($text,$limit=52){
     }$out[]=cbml_label($line);}return $out;
 }
 function cbml_button($id,$text,$action){return array('name'=>$id,'title'=>null,'kind'=>'button','specific_def'=>array('caption'=>$text,'width'=>1000,'push_action'=>$action),'params'=>array('button_caption_centered'=>true));}
-function cbml_message($text){$defs=cbml_labels($text);$n=count($defs);$defs[]=cbml_button('close','OK',cbml_action('close_dialog_and_run',array('post_action'=>null)));return cbml_action('show_dialog',array('title'=>'Дуплекс','defs'=>$defs,'close_by_return'=>true,'initial_sel_ndx'=>$n,'preferred_width'=>1200));}
+function cbml_message($text){$defs=cbml_labels($text);$n=count($defs);$defs[]=cbml_button('close','OK',cbml_action('close_dialog_and_run',array('post_action'=>null)));return cbml_action('show_dialog',array('title'=>'DuPlex','defs'=>$defs,'close_by_return'=>true,'initial_sel_ndx'=>$n,'preferred_width'=>1200));}
 class CbmlMenu {
     const PLUGIN='duplex';
     static function assertMutable($path){

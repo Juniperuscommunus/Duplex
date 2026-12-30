@@ -79,5 +79,23 @@
       }
     }
   },
-  "cache_support_sha256": "5d3d3c3be4b32c9c3bb0b3ab17d591d97bfa528e1f173fd27a5567d6ac87612a"
+  "cache_support_sha256": "5d3d3c3be4b32c9c3bb0b3ab17d591d97bfa528e1f173fd27a5567d6ac87612a",
+  "franchise_port": {
+    "source": "https://github.com/a1d4r/dune-hd-melange",
+    "author": "a1d4r",
+    "license": "MIT",
+    "files": {
+      "card_meta.php": [
+        "mel_cm_time"
+      ],
+      "card_more.php": [
+        "mel_cm_parts_tiles",
+        "mel_cm_parts_key"
+      ],
+      "view_card_rows.php": [
+        "mel_oc_poster_rows"
+      ]
+    },
+    "integration": "DuPlex connects the extracted functions to asynchronously cached TMDb collection data."
+  }
 }

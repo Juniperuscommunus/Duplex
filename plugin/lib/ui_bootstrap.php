@@ -1,5 +1,6 @@
 <?php
 require_once dirname(__FILE__).'/helpers.php';
+require_once dirname(__FILE__).'/diagnostic.php';
 require_once dirname(__FILE__).'/compat.php';
 require_once dirname(__FILE__).'/match.php';
 require_once dirname(__FILE__).'/metadata.php';
